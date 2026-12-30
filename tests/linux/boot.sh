@@ -47,6 +47,22 @@ native_check() {
     cmp root.img verify.img
     echo "PASS efsck left disk unchanged"
 }
+native_repair() {
+    # Keep the pre-damage image as a byte-exact reference. In efsprogs
+    # 0a12 a repair returns 1, and an unchanged check returns 0.
+    cp root.img healthy.img
+    python3 - <<'PY'
+with open("root.img", "r+b") as f:
+    for offset in (1036, 1044):
+        f.seek(offset)
+        f.write(bytes(4))
+PY
+    local status=0
+    ./efsck -av root.img || status=$?
+    test "$status" = 1
+    cmp root.img healthy.img
+    echo "PASS native efsck repaired both totals and restored the exact disk"
+}
 for origin in provider mkefs provider-bad mkefs-bad; do
     echo "ORIGIN $origin"
     if [[ $origin == provider* ]]; then
@@ -70,5 +86,9 @@ for origin in provider mkefs provider-bad mkefs-bad; do
     # writing file payloads, and compare the result with both readers.
     ./exchange ./EXT.so recover root.img
     ./exchange ./EXT.so verify root.img
+    native_check
+    native_repair
+    boot restored
+    ./exchange ./EXT.so restored root.img
     native_check
 done

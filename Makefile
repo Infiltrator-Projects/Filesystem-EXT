@@ -30,9 +30,12 @@ media: check-reference | $(OUT)
 	bash tests/media.sh $(OUT)
 $(OUT)/reader: tests/reader.cpp $(CONTRACT) | $(OUT)
 	$(CXX) $(BASE) -O2 $< -ldl -o $@
-test: check-module media $(OUT)/reader $(OUT)/lifecycle
+$(OUT)/geometry: tests/geometry.cpp tests/host.hpp include/ext_format.h $(CONTRACT) | $(OUT)
+	$(CXX) $(BASE) -O2 $< -ldl -o $@
+test: check-module media $(OUT)/reader $(OUT)/lifecycle $(OUT)/geometry
 	$(OUT)/reader $(MODULE) $(OUT)/0.96c.img $(OUT)/1.2.13.img $(OUT)/2.0.img
 	$(OUT)/lifecycle $(MODULE)
+	$(OUT)/geometry $(MODULE)
 clean:
 	rm -rf $(OUT)
 

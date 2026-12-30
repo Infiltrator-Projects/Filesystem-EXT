@@ -56,7 +56,22 @@ __attribute__((section(".start"),noreturn)) void _start(void) {
     say("PASS guest statfs, 255 byte name, final six bytes of maximum file\n");
     say("checking return state\n");
     int again=sys(33,"/answer",0,0)==0;
-    if (!again) {
+    int restored=sys(33,"/linux/last",0,0)==0;
+    if (restored) {
+        expect("/answer",0,"accept");
+        expect("/linux/second",0,"second");
+        CHECK(sys(39,"/scratch",0755,0)==0);
+        put("/scratch/test",0,"abcdef");
+        put("/scratch/test",265*1024,"remove");
+        CHECK(sys(92,"/scratch/test",6,0)==0);
+        expect("/scratch/test",0,"abcdef");
+        CHECK(sys(10,"/scratch/test",0,0)==0);
+        CHECK(sys(40,"/scratch",0,0)==0);
+        CHECK(sys(14,"/linux/fifo",0010600,0)==0);
+        CHECK(sys(14,"/dev/check",0020600,0x0402)==0);
+        put("/linux/last",65801*1024,"native");
+        CHECK(sys(15,"/linux/last",0640,0)==0);
+    } else if (!again) {
         say("creating directory\n");
         CHECK(sys(39,"/linux",0755,0)==0);
         put("/linux/temp",0,"kernel");
@@ -82,6 +97,6 @@ __attribute__((section(".start"),noreturn)) void _start(void) {
     CHECK(disk>=0);
     CHECK(sys(118,disk,0,0)==0);
     CHECK(sys(6,disk,0,0)==0);
-    say(again?"PASS native EXT return\n":"PASS native EXT exchange\n");
+    say(restored?"PASS native EXT restored\n":again?"PASS native EXT return\n":"PASS native EXT exchange\n");
     end(0);
 }

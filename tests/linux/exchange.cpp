@@ -80,14 +80,20 @@ int main(int argc,char **argv) {
             for (U32 i=0;i<12;++i) bad[i]=9400+i;
             OK(ext->reserve_bad_blocks(m.v,bad,12,0,&added)); CHECK(added==12);
         } else {
-            CHECK(step=="verify");
+            CHECK(step=="verify" || step=="restored");
+            if (step=="restored") {
+                CHECK(ext->inode(m.v,"/scratch",&inode)==IFS_FS_NOT_FOUND);
+                OK(ext->inode(m.v,"/linux/fifo",&inode)); CHECK((inode.mode&0170000)==0010000);
+                OK(ext->inode(m.v,"/dev/check",&inode)); CHECK((inode.mode&0170000)==0020000);
+                CHECK(inode.zone[0]==0x0402);
+                OK(ext->inode(m.v,"/linux/last",&inode)); CHECK(inode.mode==0100640);
+                m.expect("/linux/last",65801*KB,"native");
+            }
             m.expect("/linux/second",0,"second");
             m.expect("/answer",0,"accept");
             m.expect("/linux/last",0,"kernel");
         }
-        if (p.vol->check) {
-            U64 errors=999; OK(p.vol->check(m.v,0,&errors)); CHECK(!errors);
-        }
+        U64 errors=999; OK(p.vol->check(m.v,0,&errors)); CHECK(!errors);
         m.close();
         if (step=="update") m.save(path);
         std::printf("PASS provider %s of Linux-written disk\n",argv[2]);
