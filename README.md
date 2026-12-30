@@ -1,6 +1,6 @@
 # Filesystem-EXT
 
-**Complete for the original Linux EXT disk format · C++20 · Common V2 · [v1.0.1](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/tag/v1.0.1)**
+**Complete for the original Linux EXT disk format · C++20 · Common V2 · [v1.0.2](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/tag/v1.0.2)**
 
 [![Linux EXT conformance](https://github.com/Infiltrator-Projects/Filesystem-EXT/actions/workflows/ext.yml/badge.svg?branch=main)](https://github.com/Infiltrator-Projects/Filesystem-EXT/actions/workflows/ext.yml)
 
@@ -40,9 +40,9 @@ The [EXT controls](include/ext_native.h) add native inode, statfs, block lookup 
 
 ## Installation and release
 
-The [portable AMD64 package](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/download/v1.0.1/infiltrator-filesystem-ext_1.0.1_amd64.deb) installs two files. The module goes to `/System/Filesystems/EXT.so` and its release-time reference goes to `/System/Resources/Documentation/Filesystem-EXT.pdf`. The expanded handbook is on main and postdates the 1.0.1 package. The beta APT package name is `infiltrator-filesystem-ext`.
+The [portable AMD64 package](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/download/v1.0.2/infiltrator-filesystem-ext_1.0.2_amd64.deb) installs two files. The module goes to `/System/Filesystems/EXT.so` and its release-time reference goes to `/System/Resources/Documentation/Filesystem-EXT.pdf`. Version 1.0.2 includes the 56-chapter illustrated handbook, its linked reading guide and the embedded offline source kit. The beta APT package name is `infiltrator-filesystem-ext`.
 
-The [native installer](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/download/v1.0.1/filesystem-ext-1.0.1-native-installer.run) verifies a pinned checkout and builds `1.0.1+native1` using CPU-native optimisation and LTO. Pass `--source DIRECTORY` to use the corresponding offline source tree, or `--build-only --output DIRECTORY` to produce the package without installing it. Packaging uses Bash, GNU tools and dpkg-deb. The checked-in PDF needs no document tools during the build.
+The [native installer](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/download/v1.0.2/filesystem-ext-1.0.2-native-installer.run) verifies a pinned checkout and builds `1.0.2+native1` using CPU-native optimisation and LTO. Pass `--source DIRECTORY` to use the corresponding offline source tree, or `--build-only --output DIRECTORY` to produce the package without installing it. Packaging uses Bash, GNU tools and dpkg-deb. The checked-in PDF needs no document tools during the build.
 
 ```sh
 sha256sum --strict -c docs/PROVIDER.sha256
