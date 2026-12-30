@@ -1,6 +1,8 @@
 # Maintaining the Linux EXT handbook
 
-The [Markdown handbook](../reference/EXT.md) is the editorial source. The [PDF](../docs/EXT.pdf) has one page per chapter, a cover, two contents pages, bookmarks, internal links and an embedded ZIP. Only document generation uses Python 3 and ReportLab. The filesystem build does not import them.
+The [Markdown handbook](../reference/EXT.md) is the editorial source. The [PDF](../docs/EXT.pdf) has one page per chapter, a cover, two contents pages, bookmarks, internal links and an embedded ZIP. The [series template](reference_style.py) sets the A4 reading guide, disk map, contents, type and navigation shared with EXT2. See the [reference manual standard and checker](https://github.com/Infiltrator-Projects/Libraries/blob/main/documentation-tools/RELEASE.md).
+
+Document generation uses Python 3, ReportLab 4.4.10 and Liberation Sans, Serif and Mono in TrueType format. Set `LIBERATION_FONTS` to their directory if they are outside the default system font paths. The filesystem build uses the finished PDF.
 
 ## Update and verify
 

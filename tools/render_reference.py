@@ -9,12 +9,13 @@ import re
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase.pdfdoc import (PDFArray, PDFDictionary, PDFName,
                                      PDFStream, PDFString)
-from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph, Table, TableStyle
+
+from reference_style import (ACCENT, BOLD, HAIR, H, INK, L, MONO, NAVY, PALE,
+                             SANS, SERIF, SPAN, STRONG, TINT, WHITE, Manual)
 
 root = Path(__file__).resolve().parents[1]
 doc = (root / 'reference/EXT.md').read_text(encoding='utf-8')
@@ -74,117 +75,46 @@ def attach(canvas, name, data):
 
 
 zip_bytes, files = source_kit()
-output = root / 'docs/EXT.pdf'
-w, h = A4
-pad = 41
-width = w - 2*pad
-ink, teal, muted, fog, rule = '#112E43', '#006F69', '#486478', '#EDF4F5', '#C8D9DF'
-mint, amber, white, blue = '#6BE0C3', '#FFBB69', '#FFFFFF', '#285471'
-bold, plain, mono = 'Helvetica-Bold', 'Helvetica', 'Courier'
-c = Canvas(str(output), pagesize=A4, invariant=True, pageCompression=1, pdfVersion=(1, 6))
-c.setTitle('Linux EXT | Implementation handbook')
-c.setAuthor('Infiltrator Projects')
-c.setSubject('Original Linux Extended File System (EXT1), i386 linked-list format')
+book = Manual(root, 'EXT', len(chapters))
+c = book.c
+c.setKeywords('Original Linux Extended File System EXT1 i386 linked lists Common V2')
 attach(c, 'EXT-offline.zip', zip_bytes)
 
 
-def rect(x, y, dx, dy, colour):
-    c.setFillColor(colors.HexColor(colour))
-    c.rect(x, y, dx, dy, stroke=0, fill=1)
-
-
-def label(x, y, text, size=10, colour=ink, font=plain, right=False, bound=None):
-    tw = c.stringWidth(text, font, size)
-    assert tw <= (bound if bound else x if right else w-x)+0.1, (text, tw, bound)
-    c.setFillColor(colors.HexColor(colour))
-    c.setFont(font, size)
-    (c.drawRightString if right else c.drawString)(x, y, text)
-
-
-def jump(key, x, y, dx, dy):
-    c.linkRect('', key, (x, y, x+dx, y+dy), thickness=0)
-
-
-def frame(page, title, key):
-    c.bookmarkPage(key)
-    c.addOutlineEntry(title, key, 0)
-    rect(pad, h-48, width, 1, teal)
-    label(pad, h-36, 'INFILTRATOR PROJECTS    /    LINUX EXT', 9, teal, bold)
-    part = 'CONTENTS' if page <= 3 else parts[(page-4)//8].upper()
-    label(w-pad, h-36, part, 9, muted, bold, True)
-    rect(pad, 43, width, 0.75, rule)
-    label(pad, 26, 'CONTENTS', 8.4, teal, bold)
-    jump('toc1', pad, 20, 55, 17)
-    label(pad+73, 26, 'SUBJECT INDEX', 8.4, teal, bold)
-    jump('ch56', pad+73, 20, 78, 17)
-    label(w-pad, 26, f'{page:02}    /    {len(chapters)+3}', 9, ink, bold, True)
-
-
 def cover():
-    c.bookmarkPage('title')
-    c.addOutlineEntry('Linux EXT', 'title')
-    rect(0, 0, w, h, ink)
-    rect(pad, h-57, width, 1.2, mint)
-    label(pad, h-42, 'INFILTRATOR PROJECTS     /     FILESYSTEMS', 10, mint, bold)
-    label(w-pad, h-42, 'ENGINEERING REFERENCE', 9, white, bold, True)
-    label(pad-2, h-129, 'THE ORIGINAL EXTENDED FILE SYSTEM', 12, mint, bold)
-    label(pad-4, h-210, 'Linux EXT', 78, white, bold)
-    label(pad-1, h-258, 'Implementation handbook', 31, white, plain)
-    label(pad, h-305, 'The i386 disk format, filesystem operations and recovery', 15, '#C3DAE2')
-    label(pad, 436, 'INSIDE THE 16 KB SPECIMEN     /     CHAPTER 37', 10, amber, bold)
-    jump('ch37', pad, 429, width, 22)
-    labels = ['Boot','Super','Inodes','Root','Data A','Indirect','Data Z','Link','Folder d']+['Free']*6+['Head']
-    for i, name in enumerate(labels):
-        x, y = pad + i%8*width/8, 351-(i//8)*77
-        bg = [blue]*3 + [teal]*6 + ['#223F54']*6 + ['#904B1A']
-        rect(x, y, width/8-3, 73, bg[i])
-        label(x+7, y+44, f'{i:02}', 18, white, bold)
-        label(x+7, y+13, name, 9.3, white, plain)
-    label(pad, 244, 'One tile represents one 1,024-byte block. The final free block carries the stack.', 11, '#D3E4EB')
-    rect(pad, 174, width, 1, blue)
-    label(pad, 145, 'OFFLINE EDITION', 10, mint, bold)
-    label(pad, 117, '56 chapters with an attached source archive', 18, white, bold)
-    label(pad, 94, 'Chapter 01 explains how to extract the provider, original drivers and tests.', 11.5, '#D3E4EB')
-    label(pad, 44, 'OPEN CONTENTS   >', 10, amber, bold)
-    jump('toc1', pad, 35, 140, 26)
-    label(w-pad, 44, 'EXT1    /    0x137D    /    COMMON V2', 9.4, white, bold, True)
-    c.showPage()
+    book.cover(
+        ['The original Linux Extended File System (EXT1) stores free blocks and inodes in',
+         'linked lists. This handbook follows the i386 disk format from creation to recovery.'],
+        ('Inside the 16 KB specimen', 'ch37'),
+        [(0, 'Boot area', '#506879', WHITE),
+         (1, 'Superblock', NAVY, WHITE),
+         (2, 'Inode table', ACCENT, WHITE),
+         (3, 'Root directory', '#006960', WHITE),
+         (6, 'File data A, indirect block, file data Z', '#C6B5EC', NAVY),
+         (8, 'Symbolic link /s and directory /d', '#9AD6CD', NAVY),
+         (14, 'Free blocks', '#D4E0E8', NAVY),
+         (15, 'Free list head', '#FFCA85', NAVY)],
+        [('How to read it',
+          ['Read across each row. Each square represents 1,024 bytes. Block 15 is free and also holds the',
+           'stack of six other free blocks. Chapter 37 accounts for every block and each of the 16 inode slots.'],
+          'ch37'),
+         ('Offline rebuild',
+          ['This edition contains 56 chapters and an attached archive, EXT-offline.zip. Chapter 01 explains',
+           'how to extract the C++20 provider, original drivers and tests. Chapter 52 walks through the build.'],
+          'ch1')],
+        [('contents', 'Contents, chapters 01 to 32'), ('contents2', 'Contents, chapters 33 to 56'),
+         ('ch6', 'Superblock and signature 0x137D'), ('ch11', 'Block mapping'), ('ch20', 'Formatting'),
+         ('ch32', 'Common V2 interface'), ('ch37', 'Build the specimen'), ('ch47', 'Recovery'),
+         ('ch52', 'Offline rebuild'), ('ch54', 'Sources'), ('ch56', 'Subject index')])
 
 
-def contents(second):
-    frame(2+second, 'Contents, '+('33 to 56' if second else '01 to 32'), 'toc'+str(second+1))
-    label(pad, h-87, 'Contents', 28, ink, bold)
-    label(w-pad, h-84, 'CHAPTERS 33 TO 56' if second else 'CHAPTERS 01 TO 32', 10, teal, bold, True)
-    jump('toc1' if second else 'toc2', w-pad-145, h-94, 145, 26)
-    y = h-113
-    for part in (range(4, 7) if second else range(4)):
-        rect(pad, y-4, width, 19, fog)
-        label(pad+6, y+1, parts[part].upper(), 9.4, teal, bold)
-        label(w-pad-7, y+1, 'PAGE', 8.3, muted, bold, True)
-        y -= 21
-        for j in range(8):
-            n = part*8+j+1
-            title = chapters[n-1][0][3:]
-            label(pad+6, y, f'{n:02}', 10, teal, bold)
-            label(pad+42, y, title, 11.1, ink)
-            label(w-pad-7, y, f'{n+3:02}', 10.3, ink, bold, True)
-            jump('ch'+str(n), pad, y-4, width, 16)
-            y -= 17
-        y -= 5
-    if second:
-        rect(pad, y-105, width, 107, ink)
-        label(pad+12, y-19, 'START WITH A TASK', 9.5, mint, bold)
-        for j, (n, text) in enumerate([(6, 'Recognise a volume'),(20,'Write a formatter'),
-                                       (37, 'Build an image by hand'), (47, 'Recover a lost free list'),
-                                       (52, 'Compile without a network'), (56, 'Look up a field or operation')]):
-            x, yy = pad+12+(j%2)*249, y-43-(j//2)*23
-            label(x, yy, f'{n:02}', 10, amber, bold)
-            label(x+26, yy, text, 10.5, white)
-            jump('ch'+str(n), x, yy-4, 223, 17)
-    else:
-        label(w-pad, 65, 'CONTINUE TO CHAPTERS 33 TO 56   >', 9, teal, bold, True)
-        jump('toc2', w-pad-200, 58, 200, 20)
-    c.showPage()
+def contents():
+    groups = [(parts[i//8], title[3:]) for i, (title, _) in enumerate(chapters)]
+    book.contents(groups[:32], 1, 32)
+    book.contents(groups[32:], 33, 56,
+                  [('ch6', 'Recognise a volume'), ('ch20', 'Write a formatter'),
+                   ('ch37', 'Build an image by hand'), ('ch47', 'Recover a lost free list'),
+                   ('ch52', 'Compile without a network'), ('ch56', 'Look up a field or operation')])
 
 
 # Small vector maps are keyed to the numbered examples. Coordinates within
@@ -231,14 +161,14 @@ maps = {
 
 def figure(n, y):
     title, cells = maps[n]
-    label(pad, y-9, title, 8.6, teal, bold)
-    span = width / len(cells)
+    book.text(L, y+9, title, 8.6, BOLD, ACCENT)
+    span = SPAN / len(cells)
     for i, (a, b) in enumerate(cells):
-        x = pad + i*span
-        rect(x, y-58, span-1, 42, [ink, teal, blue, '#2B606E'][i%4])
-        label(x+6, y-32, a, 10, white, bold, bound=span-12)
-        label(x+6, y-48, b, 9.1, white, plain, bound=span-12)
-    return y-72
+        x = L + i*span
+        book.box(x, y+16, span-1, 42, NAVY if i%2 == 0 else ACCENT)
+        book.text(x+6, y+32, a, 10, BOLD, WHITE, limit=span-12)
+        book.text(x+6, y+48, b, 9.1, SANS, WHITE, limit=span-12)
+    return y+72
 
 
 col = {1:[123], 3:[110], 6:[46,41,119], 7:[126], 8:[48,45,101], 9:[78,70],
@@ -249,9 +179,9 @@ col = {1:[123], 3:[110], 6:[46,41,119], 7:[126], 8:[48,45,101], 9:[78,70],
        51:[45,175], 54:[162], 55:[96], 56:[143,112,144]}
 
 
-def para(text, size, font=plain, colour=ink, leading=1.36):
+def para(text, size, font=SANS, colour=INK, leading=1.345):
     text = escape(re.sub(r'\[([^]]+)\]\([^)]+\)', r'\1', text))
-    text = re.sub(r'`([^`]+)`', r'<font name="Courier-Bold" color="#174D60">\1</font>', text)
+    text = re.sub(r'`([^`]+)`', rf'<font name="{STRONG}" color="{NAVY}">\1</font>', text)
     return Paragraph(text, ParagraphStyle('copy',fontName=font,fontSize=size,leading=size*leading,
                                          textColor=colors.HexColor(colour),splitLongWords=False))
 
@@ -259,29 +189,29 @@ def para(text, size, font=plain, colour=ink, leading=1.36):
 def table(n, raw, size):
     rows = [[x.strip() for x in line.strip('|').split('|')] for line in raw.splitlines()]
     del rows[1]
-    widths = col[n] + [width-sum(col[n])]
+    widths = col[n] + [SPAN-sum(col[n])]
     data = []
     for j, row in enumerate(rows):
         assert len(row) == len(widths), (n, row)
         cells = []
         for k, cell in enumerate(row):
-            style = bold if not j or k==0 else plain
+            style = BOLD if not j else SANS
             if n == 56 and j and k in (1,3):
                 cell = re.sub(r'(\d\d)', r'<a href="#ch\1">\1</a>', cell)
                 cell = re.sub(r'#ch0(\d)', r'#ch\1', cell)
-                cells.append(Paragraph(cell, ParagraphStyle('index', fontName=bold, fontSize=size,
-                                                             leading=size*1.23, textColor=colors.HexColor(teal))))
+                cells.append(Paragraph(cell, ParagraphStyle('index', fontName=BOLD, fontSize=size,
+                                                             leading=size*1.23, textColor=colors.HexColor(ACCENT))))
             else:
-                cells.append(para(cell, size, style, white if not j else ink, 1.23))
+                cells.append(para(cell, size, style, WHITE if not j else INK, 1.23))
         data.append(cells)
     grid = Table(data, colWidths=widths)
     grid.setStyle(TableStyle([
-        ('BACKGROUND',(0,0),(-1,0),colors.HexColor(teal)),
-        ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.HexColor(fog),colors.white]),
+        ('BACKGROUND',(0,0),(-1,0),colors.HexColor(NAVY)),
+        ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.HexColor(TINT),colors.HexColor(PALE)]),
         ('VALIGN',(0,0),(-1,-1),'MIDDLE'),
         ('TOPPADDING',(0,0),(-1,-1),size*.40),
         ('BOTTOMPADDING',(0,0),(-1,-1),size*.41),
-        ('LINEBELOW',(0,-1),(-1,-1),.65,colors.HexColor(rule))]))
+        ('LINEBELOW',(0,-1),(-1,-1),.65,colors.HexColor(HAIR))]))
     return grid
 
 
@@ -295,58 +225,53 @@ def layout(n, body, size):
             assert block.endswith('```')
             lines = block.splitlines()[1:-1]
             glyphs = max(len(line) for line in lines)
-            scale = min(10.15,size*.91,(width-24)/(.6*glyphs))
+            scale = min(9.3,size*.9,(SPAN-24)/(c.stringWidth("0",MONO,1)*glyphs))
             assert scale > 8.3, (n,scale)
             obj = (lines,scale)
             height = 15 + len(lines)*scale*1.27
         else:
             if block.startswith('|'):
-                obj = table(n,block,min(size*.88,10.15))
+                obj = table(n,block,min(size*.91,10.0))
             elif block.startswith('### '):
-                obj = para(block[4:],size+1.15,bold,teal,1.15)
+                obj = para(block[4:],size*1.42,SERIF,ACCENT,1.15)
             else:
                 obj = para(block,size)
-            _,height = obj.wrap(width,h)
-        gap = 5 if block.startswith('### ') else size*.9
+            _,height = obj.wrap(SPAN,H)
+        gap = 5 if block.startswith('### ') else size*.56
         items.append((obj,height,gap))
     return items, sum(a+b for _,a,b in items)-items[-1][-1]
 
 
 def page(n,title,body):
-    frame(n+3, title, 'ch'+str(n))
-    label(pad, h-85, f'{n:02}', 21, teal, bold)
-    title = title[3:]
-    title_size = min(23.5, (width-44) / c.stringWidth(title,bold,1))
-    label(pad+43, h-85, title, title_size, ink, bold, bound=width-43)
-    top = h-106
+    book.mark(f'ch{n}', title)
+    book.frame(title[3:], parts[(n-1)//8], n)
+    top = 120
     if n in maps:
-        top = figure(n,top)
-    for step in range(24):
-        size = 11.7 - 0.1*step
-        items, used = layout(n,body,size)
-        if used <= top-61:
+        top = figure(n, top)
+    for step in range(18):
+        size = round(10.9 - 0.1*step, 1)
+        items, used = layout(n, body, size)
+        if top+used <= 781:
             break
     else:
-        raise ValueError((n,used,top))
-    print(f'{n:02}    body {size:.1f} pt    bottom {top-used:.1f}')
+        raise ValueError((n, used, top))
+    print(f'{n:02}    body {size:.1f} pt    bottom {H-top-used:.1f}')
     y = top
-    for obj,height,gap in items:
-        if isinstance(obj,tuple):
-            lines,scale = obj
-            rect(pad,y-height,width,height,'#E7F0F4')
-            rect(pad,y-height,2.5,height,blue)
-            for j,line in enumerate(lines):
-                label(pad+11,y-6-scale-j*scale*1.27,line,scale,ink,mono,bound=width-21)
+    for obj, height, gap in items:
+        if isinstance(obj, tuple):
+            lines, scale = obj
+            book.box(L, y, SPAN, height, PALE)
+            for j, line in enumerate(lines):
+                book.text(L+11, y+6+scale+j*scale*1.27, line, scale, MONO, NAVY, limit=SPAN-21)
         else:
-            obj.drawOn(c,pad,y-height)
-        y -= height + gap
+            obj.drawOn(c, L, H-y-height)
+        y += height+gap
     c.showPage()
 
 
 cover()
-contents(False)
-contents(True)
-for idx,(title, body) in enumerate(chapters,1):
-    page(idx,title,body)
+contents()
+for idx, (title, body) in enumerate(chapters, 1):
+    page(idx, title, body)
 c.save()
 print(f'{len(chapters)+3} pages / {files} offline files / {len(zip_bytes)} compressed bytes')
