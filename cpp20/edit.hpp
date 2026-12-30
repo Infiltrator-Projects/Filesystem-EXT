@@ -7,7 +7,6 @@ namespace ext {
 // the volume. Keep the old block until the final storage barrier succeeds.
 class Edit {
     struct Toggle { Toggle *next; Byte *p; Byte mask; };
-    Change *table[buckets]{};
     Change *last=nullptr;
     Toggle *undo=nullptr;
     Geometry saved;
@@ -34,10 +33,10 @@ class Edit {
     }
 public:
     Disk &d;
-    explicit Edit(Disk &disk):saved(disk.g),d(disk) { d.overlay=table; }
+    explicit Edit(Disk &disk):saved(disk.g),d(disk) {}
     Edit(const Edit &)=delete;
     ~Edit() {
-        d.overlay=nullptr;
+        for (auto &chain:d.overlay) chain=nullptr;
         if (!done) d.g=saved;
         while (undo) {
             auto p=undo; undo=p->next;
@@ -58,8 +57,8 @@ public:
             int rc=d.fetch(U64(id)*blockSize,c->before,blockSize);
             if (rc) { d.host.release(d.host.context,c); return rc; }
             copy(c->after,c->before,blockSize);
-            c->id=id; c->chain=table[id%buckets]; c->previous=last;
-            last=table[id%buckets]=c;
+            c->id=id; c->chain=d.overlay[id%buckets]; c->previous=last;
+            last=d.overlay[id%buckets]=c;
         }
         data=c->after;
         return ok;

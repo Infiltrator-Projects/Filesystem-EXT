@@ -118,13 +118,13 @@ struct Disk {
     Host host;
     Geometry g;
     FreeMap nodeMap, blockMap;
-    Change **overlay;
+    Change *overlay[buckets];
     Handle *handles;
     bool poisoned;
 
     bool writable() const { return !(host.capabilities & IFS_FS_HOST_READ_ONLY); }
     Change *cached(U32 b) const {
-        if (overlay) for (auto c=overlay[b%buckets];c;c=c->chain) if (c->id==b) return c;
+        for (auto c=overlay[b%buckets];c;c=c->chain) if (c->id==b) return c;
         return nullptr;
     }
     int fetch(U64 offset,void *out,U32 size) const {

@@ -22,17 +22,17 @@ k = bytearray(Path("zImage").read_bytes())
 assert k[510:512] == b"\x55\xaa"
 k[498:500] = b"\0\0"  # mount read-write on old boot protocols
 k[508:510] = b"\0\3"  # first IDE drive, whole disk
-Path("kernel").write_bytes(k)
+Path("floppy").write_bytes(k.ljust(1440*1024,b"\0"))
 PY
 boot() {
     local status=0
-    timeout 60s qemu-system-i386 -machine pc,accel=tcg -cpu 486 -m 12 -no-reboot \
+    timeout 60s qemu-system-i386 -machine pc,accel=tcg -cpu qemu32 -m 8 -no-reboot \
         -nic none -display none -serial none -monitor none -parallel none \
         -debugcon "file:$1.log" -device isa-debug-exit,iobase=0xf4,iosize=4 \
         -drive file=root.img,format=raw,if=ide,index=0 \
-        -kernel kernel -append 'root=/dev/hda rw' || status=$?
+        -boot a -drive file=floppy,if=floppy,format=raw -d cpu_reset,guest_errors -D boot.trace || status=$?
     tail -50 "$1.log"
-    test "$status" = 1
+    if [[ $status != 1 ]]; then echo "guest exit $status"; tail -25 boot.trace; exit 1; fi
     grep -Fq "PASS native EXT $1" "$1.log"
 }
 boot exchange

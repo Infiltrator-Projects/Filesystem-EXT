@@ -56,7 +56,7 @@ int mount(const Host *h,void **out,IfsFsVolumeInfoV2 *info) {
 }
 
 template<class Callback>
-int onDisk(void *token,Callback fn,bool closing=false) {
+int onDisk(void *token,Callback fn,bool closing=false,bool allowPoisoned=false) {
     if (!token) return invalid;
     Slot *s=nullptr;
     {
@@ -66,7 +66,7 @@ int onDisk(void *token,Callback fn,bool closing=false) {
         if (s->busy) return IFS_FS_BUSY;
         s->busy=true;
     }
-    int result=(!closing && s->disk.poisoned) ? IFS_FS_IO_ERROR : fn(s->disk);
+    int result=(!closing && !allowPoisoned && s->disk.poisoned) ? IFS_FS_IO_ERROR : fn(s->disk);
     Guard guard;
     if (closing && result==ok) s->token=nullptr;
     s->busy=false;
@@ -143,6 +143,7 @@ int queryInfo(void *id,IfsFsVolumeInfoV2 *info) {
 int sync(void *id) { return onDisk(id,[](Disk &d){return d.sync();}); }
 } // namespace ext
 #include "metadata.hpp"
+#include "handles.hpp"
 
 namespace ext {
 constexpr IfsFsCoreOpsV2 core{
@@ -161,6 +162,7 @@ constexpr IfsFsFormatProfileOpsV2 profile{
 const IfsFsGroupHeaderV2 *query(U32 group,U32 min,U32 max) {
     if (min>2 || max<2) return nullptr;
     switch (group) {
+        case IFS_FS_GROUP_HANDLES: return &handles.header;
         case IFS_FS_GROUP_METADATA: return &metadata.header;
         case IFS_FS_GROUP_CORE: return &core.header;
         case IFS_FS_GROUP_VOLUME: return &volume.header;
@@ -172,7 +174,7 @@ constexpr IfsFsModuleApiV2 api{
     IFS_FS_COMMON_ABI_V2,sizeof(IfsFsModuleApiV2),"ext",
     IFS_FS_PROFILE_HOSTED|IFS_FS_PROFILE_FREESTANDING,
     IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)|
-    IFS_FS_GROUP_BIT(IFS_FS_GROUP_METADATA)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE),query
+    IFS_FS_GROUP_BIT(IFS_FS_GROUP_HANDLES)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_METADATA)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE),query
 };
 } // namespace ext
 
