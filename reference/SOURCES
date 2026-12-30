@@ -1,24 +1,35 @@
-Historical test inputs
+Offline primary sources for the Linux EXT implementation handbook
 
 Exact files from https://github.com/tbodt/linux-history
-The directory after the version number is the original path in each tree.
+Paths after the version are upstream paths except for the three generic
+headers archived under 1.2.13/vfs/ to avoid changing the test compiler's
+include path. Remove the vfs/ prefix for their original paths.
+Each fs/ext/ directory below is complete, including its original Makefile.
 
 0.96c    38da6b166d1f5848345f305e3b9df6ddca1925a2
          include/linux/ext_fs.h
          include/sys/types.h
+         fs/ext/
 1.2.13   82569abb380489a964ab5aae7c47ab536bdcdaa3
-         include/linux/ext_fs.h
+         include/linux/ext_fs.h, ext_fs_i.h and ext_fs_sb.h
+         fs/ext/
+         fs/buffer.c, fs/inode.c, fs/namei.c, fs/open.c and fs/stat.c
+         vfs/include/linux/errno.h, fs.h and stat.h
          COPYING
 2.0      81e05330458d0bf4ad4913845eae179cfc06dc29
-         include/linux/ext_fs.h
+         include/linux/ext_fs.h, ext_fs_i.h and ext_fs_sb.h
+         fs/ext/
+         COPYING
 
 Linux sources retain the original authors' rights and notices. See
 1.2.13/COPYING for the GNU General Public License version 2. The generator
 tests/media.c is distributed separately under GPL-2.0-only and only builds
 test disk images. No historical source participates in the provider build.
 
-For implementation details see fs/ext/{inode,freelists,namei,dir,symlink}.c
-at the corresponding commit. These files are not needed to build or test.
+The first release has both allocation implementations. Its supplied
+header selects free lists. The later trees contain the dedicated
+fsync path. The historical sources are included separately for study.
+See EXT.md chapter 54 for additional reading and historical attribution.
 
 Verify the archived files from the project root with
     sha256sum --strict -c reference/SOURCES.sha256
@@ -43,6 +54,10 @@ dependency on them. Use the tools only on the generated test images.
 Linux 0.99.12 test kernel
 https://github.com/freewilll/linux-evocation
 b81c7833a4fec85f3ee3372f9e2c8eece698bbfe
+The 0.99.12-port/ directory contains this commit's complete fs/ext/,
+COPYING, include/linux/ext_fs.h, ext_fs_i.h, ext_fs_sb.h and types.h.
+The machine-level test needs a complete kernel tree. Its driver sources
+are available locally for offline reading and comparison.
 This is an i386 port of the historical Linux sources to a modern compiler.
 Only tests/linux/kernel.sh fetches this tree. Its compatibility edits are
 visible in that script. The one edit inside fs/ext changes the result type

@@ -1,2 +1,7 @@
 *.pdf binary
 *.tar.gz binary
+# Preserve upstream bytes when checking out the historical archive.
+reference/0.96c/** -text
+reference/0.99.12-port/** -text
+reference/1.2.13/** -text
+reference/2.0/** -text

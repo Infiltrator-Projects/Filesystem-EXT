@@ -17,8 +17,8 @@ The hosted tests require a C and C++ toolchain, GNU binutils, Make, Bash, coreut
 | --- | --- |
 | [Module audit](../Makefile) | No NEEDED entries, zero undefined dynamic symbols and one Common V2 export |
 | [Source checksums](../reference/SOURCES.sha256) | Exact historical inputs and unchanged interface |
-| [Structure generator](media.sh) | Compile for i386 against 0.96c, 1.2.13 and 2.0 headers, assert field positions and compare every byte of three 32 KB images |
-| [Reader](reader.cpp) | All three images with 512-byte and 4,096-byte sectors, ordinary inode 2, bad records, read-only access, I/O errors, re-entry and expired tokens |
+| [Structure generator](media.sh) | Compile for i386 against 0.96c, the 0.99.12 port, 1.2.13 and 2.0 headers, assert field positions and compare every byte of four 32 KB images |
+| [Reader](reader.cpp) | Three representative byte-identical images with 512-byte and 4,096-byte sectors, ordinary inode 2, bad records, read-only access, I/O errors, re-entry and expired tokens |
 | [Lifecycle](lifecycle.cpp) | Formatting and remounts, directory growth, replacement, links, special entries, metadata, file and directory handles, allocation and sparse addressing |
 | [Lifecycle failure cases](lifecycle.cpp) | Exhausted lists, 24 partial writes across two sector sizes, memory and barrier failures, identical rollback, reference counts, damaged heads, duplicate blocks and duplicate names |
 | [Native controls](lifecycle.cpp) | statfs and physical mappings, block retirement on a mounted volume, reserved sectors, bad-inode indirection, recovery and a failed repair |
@@ -26,6 +26,12 @@ The hosted tests require a C and C++ toolchain, GNU binutils, Make, Bash, coreut
 | [Sanitizers](sanitize.sh) | Hosted reader and lifecycle tests under AddressSanitizer, LeakSanitizer and UndefinedBehaviorSanitizer |
 
 The largest geometry uses a deliberately low inode density and a write sink. It checks formatter arithmetic and the complete block-number sequence. It does not mount a physical 4 TB drive. Allocation maps and ownership validation on actual large media need memory proportional to the number of blocks and inodes.
+
+## Executable handbook
+
+Run `bash tests/handbook.sh` from the root. The script compiles the three printed C++ listings in [chapters 38 to 40](../reference/EXT.md#38-specimen-writer-a-byte-primitives), checks the image size and printed digest, and passes it to [handbook.cpp](handbook.cpp). That test independently drives the public interface to the same disk bytes. Both 512-byte and 4,096-byte sector hosts must reproduce the entire 16 KB specimen, the rename in chapter 42, both repairs and all ten rejection cases in chapter 43. The test also verifies the last legal byte of a sparse file and the two 16 MB formatter layouts. The package qualification runs it on both extracted modules.
+
+The historical fixture in chapter 44 has its own emitter. Its four compiled images must be byte-identical. The 0.99.12 port needs its own original types header for the off_t prototype. The other three versions retain the existing reader coverage.
 
 ## Emulated Linux exchange
 

@@ -27,6 +27,7 @@ for kind in portable native; do
     build/lifecycle "$so"
     echo "PASS packaged $kind module"
 done
+bash tests/handbook.sh "$out/portable/System/Filesystems/EXT.so" "$out/native/System/Filesystems/EXT.so"
 # Verify the portable build from only the provider manifest.
 mkdir "$out/minimal"
 cut -c67- docs/PROVIDER.sha256 | while IFS= read -r path; do
