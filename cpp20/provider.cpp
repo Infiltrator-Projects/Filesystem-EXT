@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "audit.hpp"
 
+__attribute__((used,retain,section(".ifsmeta"))) static const char tag[]="IFS-MODULE:ext:common2";
+
 namespace ext {
 // Tokens are serial numbers, never caller-provided addresses. Only a short
 // registry operation is locked. Host callbacks can re-enter without deadlock.
@@ -185,7 +187,7 @@ const IfsFsGroupHeaderV2 *query(U32 group,U32 min,U32 max) {
 }
 constexpr IfsFsModuleApiV2 api{
     IFS_FS_COMMON_ABI_V2,sizeof(IfsFsModuleApiV2),"ext",
-    IFS_FS_PROFILE_HOSTED|IFS_FS_PROFILE_FREESTANDING,
+    IFS_FS_PROFILE_HOSTED|IFS_FS_PROFILE_FREESTANDING|IFS_FS_PROFILE_FIRMWARE,
     IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)|
     IFS_FS_GROUP_BIT(IFS_FS_GROUP_ALLOCATION)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_DEFRAG)|
     IFS_FS_GROUP_BIT(IFS_FS_GROUP_HANDLES)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_METADATA)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE),query

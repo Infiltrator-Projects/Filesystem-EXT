@@ -1,0 +1,8 @@
+{
+  "repository": "Filesystem-EXT",
+  "module": "EXT.so",
+  "pdf": "docs/EXT.pdf",
+  "abi": "infiltrator_filesystem_api_v2",
+  "build_system": "make",
+  "required_abis": []
+}

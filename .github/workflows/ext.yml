@@ -1,4 +1,4 @@
-name: Linux EXT conformance
+name: Linux EXT conformance and release
 on:
   push:
     branches: [main]
@@ -13,14 +13,38 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Check provider, release and historical inputs
+        run: |
+          sha256sum --strict -c docs/PROVIDER.sha256
+          sha256sum --strict -c docs/RELEASE.sha256
+          bash standalone/checksums.sh
+          git diff --exit-code -- docs/PROVIDER.sha256 docs/RELEASE.sha256
       - run: make -j2 test
+      - name: Qualify isolated build, portable DEB and offline native RUN
+        run: bash standalone/qualify.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-filesystem-release
+          path: dist/*
+          if-no-files-found: error
   linux:
+    needs: module
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Infiltrator-Projects/Boot
+          ref: db4f8a421fd27eb6eaabf0be71d0e736b097d969
+          path: .boot
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-filesystem-release
+          path: dist
       - name: Install historical kernel test tools
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20 update -qq
@@ -29,8 +53,8 @@ jobs:
         run: bash tests/linux/kernel.sh
       - name: Build original mkefs and efsck from the 1993 sources
         run: bash tests/linux/tools.sh
-      - name: Exchange four EXT root disks with Linux and validate recovery
-        run: make -j2 exchange
+      - name: Exchange both packages with Linux and BOOT and validate recovery
+        run: bash tests/linux/packages.sh
   sanitized:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -39,3 +63,85 @@ jobs:
         with:
           persist-credentials: false
       - run: bash tests/sanitize.sh
+  publish:
+    needs: [module, linux, sanitized]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, linux-native]
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Prepare GitHub CLI in job workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gh >/dev/null 2>&1; then
+            root="$(mktemp -d "$RUNNER_TEMP/release-gh.XXXXXX")"
+            (cd "$root" && apt-get download gh)
+            packages=("$root"/gh_*.deb)
+            test "${#packages[@]}" -eq 1
+            dpkg-deb -x "${packages[0]}" "$root"
+            "$root/usr/bin/gh" --version
+            echo "$root/usr/bin" >> "$GITHUB_PATH"
+          fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-filesystem-release
+          path: dist
+      - name: Enforce exactly one Common V2 filesystem SO and no kernel driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find dist -maxdepth 1 -type f -name '*.deb' | wc -l)" = 1
+          test "$(find dist -maxdepth 1 -type f -name '*.run' | wc -l)" = 1
+          test "$(find dist -maxdepth 1 -type f -name '*.ko' | wc -l)" = 0
+          (cd dist && sha256sum --strict -c SHA256SUMS.txt)
+          bash standalone/check-package.sh dist/*.deb --profile portable
+          mkdir -p "$RUNNER_TEMP/extracted"
+          dpkg-deb -x dist/*.deb "$RUNNER_TEMP/extracted"
+          test "$(find "$RUNNER_TEMP/extracted" -type f | wc -l)" = 2
+          test -s "$RUNNER_TEMP/extracted/System/Filesystems/EXT.so"
+          test -s "$RUNNER_TEMP/extracted/System/Resources/Documentation/Filesystem-EXT.pdf"
+          test "$(find "$RUNNER_TEMP/extracted" -name '*.ko' | wc -l)" = 0
+      - name: Publish and verify new immutable EXT V2-only release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          tag="v$version"
+          # Never replace an immutable tag or publish a release for a
+          # different source commit. The package qualification above is exact.
+          if gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --template '{{.object.sha}}')"
+            tag_type="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --template '{{.object.type}}')"
+            if [[ "$tag_type" == tag ]]; then
+              tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --template '{{.object.sha}}')"
+            fi
+            if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+              echo "Immutable $tag belongs to $tag_sha; no new release without VERSION bump"
+              exit 0
+            fi
+          elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "REFUSING: tag $tag exists without a verified release" >&2
+            exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')" = "$GITHUB_SHA"
+          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            gh release create "$tag" dist/*.deb dist/*.run \
+              --target "$GITHUB_SHA" \
+              --title "Common V2-only EXT filesystem $version" \
+              --notes "Freestanding C++20 EXT.so for Common V2. Includes a portable amd64 DEB and a source-pinned native RUN installer. Both profiles build offline from source with no external library dependencies. Both packages tested with Linux 0.99.12 in QEMU, mkefs, efsck and the BOOT ELF loader. See https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/tests/README.md for coverage and limits and https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/EXT.pdf for the offline reference."
+          fi
+          remote="$RUNNER_TEMP/EXT-release-check"
+          mkdir -p "$remote"
+          gh release download "$tag" -p '*.deb' -p '*.run' --dir "$remote"
+          cp dist/SHA256SUMS.txt "$remote/"
+          diff -qr dist "$remote"
+          (cd "$remote" && sha256sum -c SHA256SUMS.txt)
+          test "$(gh release view "$tag" --json targetCommitish --jq '.targetCommitish')" = "$GITHUB_SHA"
+          echo "EXT_COMMON_V2_IMMUTABLE_RELEASE_PASS $tag $GITHUB_SHA"

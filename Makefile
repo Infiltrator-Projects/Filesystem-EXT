@@ -1,22 +1,35 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 CXX ?= g++
+PROFILE ?= portable
+ifeq ($(PROFILE),portable)
+OPT := -O2 -march=x86-64 -mtune=generic
 OUT := build
+else ifeq ($(PROFILE),aggressive)
+OPT := -O3 -march=native -mtune=native -flto
+OUT := build/native
+else
+$(error Unknown profile)
+endif
 MODULE := $(OUT)/EXT.so
 CONTRACT := include/infiltratr/filesystem_module_v2.h
 WARN := -Wall -Wextra -Wpedantic -Werror
 BASE := -std=c++20 -Iinclude $(WARN)
-FLAGS := $(BASE) -O2 -ffreestanding -nostdinc -isystem "$(shell $(CXX) -print-file-name=include)" \
+FLAGS := $(BASE) $(OPT) -mno-red-zone -mgeneral-regs-only -fcf-protection=none \
+         -ffunction-sections -fdata-sections -ffreestanding -nostdinc -isystem "$(shell $(CXX) -print-file-name=include)" \
          -fno-builtin -fno-tree-loop-distribute-patterns -fPIC -fvisibility=hidden \
          -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics
-LINK := -shared -nostdlib -Wl,-z,defs,-Bsymbolic,-z,relro,-z,now,-z,noexecstack
+LINK := -shared -nostdlib -Wl,--gc-sections,-z,nopack-relative-relocs,-z,max-page-size=4096,-z,defs,-Bsymbolic,-z,relro,-z,now,-z,noexecstack
 
 .PHONY: all check-module check-reference media test clean
 all: $(MODULE)
 $(OUT):
 	mkdir -p $@
-$(MODULE): cpp20/provider.cpp $(wildcard cpp20/*.hpp) include/ext_format.h include/ext_native.h $(CONTRACT) | $(OUT)
-	$(CXX) $(FLAGS) $< $(LINK) -o $@
+$(OUT)/bytes.o: cpp20/bytes.cpp Makefile | $(OUT)
+	$(CXX) $(FLAGS) -fno-lto -c $< -o $@
+$(MODULE): cpp20/provider.cpp $(OUT)/bytes.o Makefile $(wildcard cpp20/*.hpp) include/ext_format.h include/ext_native.h $(CONTRACT) | $(OUT)
+	$(CXX) $(FLAGS) $< $(OUT)/bytes.o $(LINK) -o $@
 check-module: $(MODULE)
+	bash standalone/audit-elf.sh "$<"
 	readelf -d $< > $(OUT)/dynamic.txt
 	! grep -F NEEDED $(OUT)/dynamic.txt
 	nm -D --undefined-only $< > $(OUT)/imports.txt
