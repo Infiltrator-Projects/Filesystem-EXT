@@ -25,6 +25,8 @@ Verify the archived files from the project root with
 
 The production interface is the unmodified Infiltratr Common V2 header
 include/infiltratr/filesystem_module_v2.h (GPL-3.0-or-later).
+https://github.com/Infiltrator-Projects/Libraries
+40229eeab44333eb49039826aca43e6e70e5259b
 SHA-256 f0d6d6a80021b9585a75a1867fa9c9e1baf1e8351d8cb23131ca120594158da7
 
 Original Linux EXT utilities, efsprogs 0a12, 1 January 1993
@@ -37,3 +39,20 @@ Git blob f09018b7deb8dbc348c57f61ee6fd645db464a08
 
 Only tests/linux/tools.sh compiles these programs. The module has no
 dependency on them. Use the tools only on the generated test images.
+
+Linux 0.99.12 test kernel
+https://github.com/freewilll/linux-evocation
+b81c7833a4fec85f3ee3372f9e2c8eece698bbfe
+This is an i386 port of the historical Linux sources to a modern compiler.
+Only tests/linux/kernel.sh fetches this tree. Its compatibility edits are
+visible in that script. The one edit inside fs/ext changes the result type
+of clear_block from void * to void. Its body and all disk logic stay the
+same. After compilation the script reverses that one substitution and
+requires the complete driver and EXT header to match the pinned checkout.
+The script also automates configuration, supplies compiler flags and
+routes kernel console messages to the QEMU test log.
+
+The driver uses the first IDE disk as root in the test machine. The test
+program uses the block device fsync operation to wait for outstanding
+writes. See fs/buffer.c, fs/block_dev.c and kernel/blk_drv/hd.c in the
+pinned tree for the distinction between sync_dev and fsync_dev.
