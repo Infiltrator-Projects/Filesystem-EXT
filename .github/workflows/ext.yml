@@ -1,0 +1,29 @@
+name: Linux EXT conformance
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  module:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: make -j2 test
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install historical kernel test tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bin86 qemu-system-x86 gcc-multilib
+      - name: Build Linux 0.99.12 with the original EXT driver
+        run: bash tests/linux/kernel.sh

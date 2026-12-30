@@ -1,0 +1,28 @@
+Historical test inputs
+
+Exact files from https://github.com/tbodt/linux-history
+The directory after the version number is the original path in each tree.
+
+0.96c    38da6b166d1f5848345f305e3b9df6ddca1925a2
+         include/linux/ext_fs.h
+         include/sys/types.h
+1.2.13   82569abb380489a964ab5aae7c47ab536bdcdaa3
+         include/linux/ext_fs.h
+         COPYING
+2.0      81e05330458d0bf4ad4913845eae179cfc06dc29
+         include/linux/ext_fs.h
+
+Linux sources retain the original authors' rights and notices. See
+1.2.13/COPYING for the GNU General Public License version 2. The generator
+tests/media.c is distributed separately under GPL-2.0-only and only builds
+test disk images. No historical source participates in the provider build.
+
+For implementation details see fs/ext/{inode,freelists,namei,dir,symlink}.c
+at the corresponding commit. These files are not needed to build or test.
+
+Verify the archived files from the project root with
+    sha256sum --strict -c reference/SOURCES.sha256
+
+The production interface is the unmodified Infiltratr Common V2 header
+include/infiltratr/filesystem_module_v2.h (GPL-3.0-or-later).
+SHA-256 f0d6d6a80021b9585a75a1867fa9c9e1baf1e8351d8cb23131ca120594158da7

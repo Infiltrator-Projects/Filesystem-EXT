@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "path.hpp"
+
+namespace ext {
+// Tokens are serial numbers, never caller-provided addresses. Only a short
+// registry operation is locked. Host callbacks can re-enter without deadlock.
+struct Slot {
+    Disk disk;
+    void *token;
+    bool busy;
+};
+static Slot slots[16];
+static uintptr_t serial;
+static unsigned char locked;
+struct Guard {
+    Guard() { while (__atomic_test_and_set(&locked,__ATOMIC_ACQUIRE)) {} }
+    ~Guard() { __atomic_clear(&locked,__ATOMIC_RELEASE); }
+};
+
+int probe(const Host *h,U32 *variant) {
+    if (!variant) return invalid;
+    *variant=0;
+    if (!h) return invalid;
+    Geometry g;
+    EXT_CHECK(g.load(*h));
+    *variant=1;
+    return ok;
+}
+
+int mount(const Host *h,void **out,IfsFsVolumeInfoV2 *info) {
+    if (!out) return invalid;
+    *out=nullptr;
+    if (!h || !info || info->structure_bytes<sizeof *info) return invalid;
+    Slot *s=nullptr;
+    {
+        Guard guard;
+        for (auto &candidate:slots) {
+            if (!candidate.token && !candidate.busy) { s=&candidate; break; }
+        }
+        if (!s || serial==UINTPTR_MAX) return IFS_FS_BUSY;
+        s->busy=true;
+        s->token=reinterpret_cast<void *>(++serial);
+    }
+    int status=s->disk.open(*h);
+    if (status==ok) {
+        const Geometry &g=s->disk.g;
+        *info={sizeof(*info),1,255,blockSize,U64(g.blocks)*blockSize,U64(g.freeBlocks)*blockSize};
+    } else {
+        s->disk.release();
+    }
+    Guard guard;
+    if (status==ok) *out=s->token;
+    else s->token=nullptr;
+    s->busy=false;
+    return status;
+}
+
+template<class Callback>
+int onDisk(void *token,Callback fn,bool closing=false) {
+    if (!token) return invalid;
+    Slot *s=nullptr;
+    {
+        Guard guard;
+        for (auto &candidate:slots) if (candidate.token==token) { s=&candidate; break; }
+        if (!s) return invalid;
+        if (s->busy) return IFS_FS_BUSY;
+        s->busy=true;
+    }
+    int result=fn(s->disk);
+    Guard guard;
+    if (closing) s->token=nullptr;
+    s->busy=false;
+    return result;
+}
+
+int unmount(void *id) {
+    return onDisk(id,[](Disk &d){ d.release(); return ok; },true);
+}
+int stat(void *id,const char *path,IfsFsEntryV2 *entry) {
+    return onDisk(id,[&](const Disk &d){
+        Name name;
+        Inode node;
+        EXT_CHECK(resolve(d,path,false,name,node));
+        return name.emit(node,entry);
+    });
+}
+int list(void *id,const char *path,U32 index,IfsFsEntryV2 *entry) {
+    return onDisk(id,[&](const Disk &d){
+        Name name;
+        Inode dir,child;
+        EXT_CHECK(resolve(d,path,true,name,dir));
+        EXT_CHECK(scan(d,dir,nullptr,0,index,name,child));
+        return name.emit(child,entry);
+    });
+}
+int read(void *id,const char *path,U64 offset,void *buf,U32 bytes) {
+    return onDisk(id,[&](const Disk &d){
+        Name name;
+        Inode file;
+        EXT_CHECK(resolve(d,path,true,name,file));
+        if (file.type!=IFS_FS_ENTRY_FILE) return invalid;
+        return d.read(file,offset,buf,bytes);
+    });
+}
+constexpr IfsFsCoreOpsV2 core{
+    {IFS_FS_GROUP_ABI_V2,sizeof(IfsFsCoreOpsV2),IFS_FS_GROUP_CORE,0,
+     IFS_FS_CORE_PROBE|IFS_FS_CORE_MOUNT|IFS_FS_CORE_STAT|IFS_FS_CORE_LIST|IFS_FS_CORE_READ},
+    probe,mount,unmount,stat,list,read,nullptr,nullptr,nullptr,nullptr,nullptr
+};
+const IfsFsGroupHeaderV2 *query(U32 group,U32 min,U32 max) {
+    if (group!=IFS_FS_GROUP_CORE || min>core.header.abi_version ||
+        max<core.header.abi_version) return nullptr;
+    return &core.header;
+}
+constexpr IfsFsModuleApiV2 api{
+    IFS_FS_COMMON_ABI_V2,sizeof(IfsFsModuleApiV2),"ext",
+    IFS_FS_PROFILE_HOSTED|IFS_FS_PROFILE_FREESTANDING,
+    IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE),query
+};
+} // namespace ext
+
+extern "C" __attribute__((visibility("default")))
+const IfsFsModuleApiV2 *infiltrator_filesystem_api_v2() { return &ext::api; }
