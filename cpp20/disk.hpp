@@ -16,7 +16,7 @@ inline U32 le32(const Byte *p) { return le16(p) | le16(p+2)<<16; }
 inline U64 inodeOffset(U32 ino) { return 2*blockSize+U64(ino-1)*inodeSize; }
 
 constexpr U32 maxFile=0x7fffffffu;
-constexpr U32 maxBlocks=2u*1024*1024;
+constexpr U32 maxBlocks=UINT32_MAX;
 constexpr int full=IFS_FS_NO_SPACE, missing=IFS_FS_NOT_FOUND, oom=IFS_FS_NO_MEMORY;
 inline void put16(Byte *p,U32 x) { p[0]=Byte(x); p[1]=Byte(x>>8); }
 inline void put32(Byte *p,U32 x) { put16(p,x); put16(p+2,x>>16); }
@@ -47,7 +47,7 @@ struct Geometry {
         blockHead=le32(s+8); freeBlocks=le32(s+12);
         nodeHead=le32(s+16); freeNodes=le32(s+20);
         firstBlock=le32(s+24);
-        if (!nodes || U64(blocks)*blockSize>h.volume_bytes || firstBlock>=blocks ||
+        if (!nodes || nodes==UINT32_MAX || U64(blocks)*blockSize>h.volume_bytes || firstBlock>=blocks ||
             inodeOffset(nodes)+inodeSize>U64(firstBlock)*blockSize ||
             (strict && (freeNodes>=nodes || freeBlocks>blocks-firstBlock)) ||
             (blockHead && (blockHead<firstBlock || blockHead>=blocks)) ||
@@ -124,7 +124,34 @@ struct Disk {
     FreeMap nodeMap, blockMap;
     Change *overlay[buckets];
     Handle *handles;
-    bool poisoned, needsRepair;
+    bool poisoned, needsRepair, hasBadInode;
+    Byte *badBlocks;
+    bool bad(U32 id) const {
+        return badBlocks && id<g.blocks && (badBlocks[id/8]&(1u<<(id%8)));
+    }
+    int loadBad() {
+        hasBadInode=false;
+        if (!nodeMap.available(2)) return ok;
+        Byte raw[inodeSize];
+        EXT_CHECK(fetch(inodeOffset(2),raw,inodeSize));
+        if (le16(raw) || le16(raw+14)) return ok; // early releases allowed ordinary inode 2
+        hasBadInode=true;
+        Inode n;
+        EXT_CHECK(node(2,n));
+        if (n.size%blockSize || n.size/blockSize>g.blocks-g.firstBlock) return corrupt;
+        if (!n.size) return ok;
+        size_t size=(U64(g.blocks)+7)/8;
+        badBlocks=static_cast<Byte *>(host.allocate(host.context,size));
+        if (!badBlocks) return oom;
+        clear(badBlocks,size);
+        for (U32 j=0;j<n.size/blockSize;++j) {
+            U32 id;
+            EXT_CHECK(map(n,j,id));
+            if (!id || bad(id)) return corrupt;
+            badBlocks[id/8]|=Byte(1u<<(id%8));
+        }
+        return ok;
+    }
 
     bool writable() const { return !(host.capabilities & IFS_FS_HOST_READ_ONLY); }
     Change *cached(U32 b) const {
@@ -148,6 +175,8 @@ struct Disk {
     }
 
     void release() {
+        if (badBlocks) host.release(host.context,badBlocks);
+        badBlocks=nullptr;
         if (nodeMap.bits) host.release(host.context,nodeMap.bits);
         if (blockMap.bits) host.release(host.context,blockMap.bits);
         nodeMap.bits=blockMap.bits=nullptr;
@@ -165,10 +194,10 @@ struct Disk {
         EXT_CHECK(g.load(h,strict));
         needsRepair=false;
         poisoned=false;
-        if (!(h.capabilities & IFS_FS_HOST_READ_ONLY) && g.blocks>maxBlocks) return IFS_FS_UNSUPPORTED;
         setHost(h);
         EXT_CHECK(nodeMap.load(host,root,g.nodes,g.nodeHead,g.freeNodes,true,strict));
         EXT_CHECK(blockMap.load(host,g.firstBlock,g.blocks-1,g.blockHead,g.freeBlocks,false,strict));
+        EXT_CHECK(loadBad());
         Inode n;
         EXT_CHECK(node(root,n));
         if (n.type!=IFS_FS_ENTRY_DIRECTORY || n.size<32) return corrupt;
@@ -189,8 +218,10 @@ struct Disk {
         n.size=le32(raw+4);
         n.ino=ino; n.uid=le16(raw+2); n.gid=le16(raw+12);
         n.mtime=le32(raw+8); n.links=le16(raw+14);
-        if (!n.links && !held(ino)) return corrupt;
+        if (!n.links && !held(ino) && !(ino==2 && hasBadInode)) return corrupt;
         switch (n.mode & 0170000) {
+            case 0: if (ino!=2 || !hasBadInode) return corrupt;
+                    n.type=0; break;
             case 0100000: n.type=IFS_FS_ENTRY_FILE; break;
             case 0040000: n.type=IFS_FS_ENTRY_DIRECTORY; break;
             case 0120000: n.type=IFS_FS_ENTRY_LINK; break;
@@ -216,13 +247,13 @@ struct Disk {
             physical=n.zone[8+depth];
         }
         while (physical && depth) {
-            if (!blockMap.available(physical)) return corrupt;
+            if (!blockMap.available(physical) || bad(physical)) return corrupt;
             U32 slot=(index>>(8*--depth))&255;
             Byte pointer[4];
             EXT_CHECK(fetch(U64(physical)*blockSize+slot*4,pointer,4));
             physical=le32(pointer);
         }
-        return (!physical || blockMap.available(physical)) ? ok : corrupt;
+        return (!physical || (blockMap.available(physical) && !bad(physical))) ? ok : corrupt;
     }
 
     int read(const Inode &n,U64 offset,void *dest,U32 len) const {

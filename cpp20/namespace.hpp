@@ -62,8 +62,26 @@ struct Place {
         EXT_CHECK(tx.block(physical,block));
         Byte *p=block+offset%blockSize;
         if (le32(p)!=object.ino) return corrupt;
-        if (!id) entry(p,0,le16(p+4),"",0);
-        else put32(p,id);
+        if (id) put32(p,id);
+        else {
+            U32 span=le16(p+4);
+            auto end=block+blockSize;
+            if (dir.size/blockSize==offset/blockSize) end=block+dir.size%blockSize;
+            Byte *prior=nullptr;
+            for (auto r=block;r<p;) {
+                U32 step=le16(r+4);
+                if (step<8 || step%8 || step>U32(p-r)) return corrupt;
+                prior=r; r+=step;
+            }
+            if (span<8 || span>U32(end-p)) return corrupt;
+            if (end-p>span && !le32(p+span)) {
+                U32 next=le16(p+span+4);
+                if (next<8 || next%8 || next>U32(end-p)-span) return corrupt;
+                span+=next;
+            }
+            if (prior && !le32(prior)) { span+=le16(prior+4); p=prior; }
+            entry(p,0,span,"",0);
+        }
         dir.mtime=now(tx.d.host,dir.mtime);
         return tx.store(dir);
     }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "host.hpp"
+#include <ext_format.h>
 
 static U32 word(const Bytes &a,U32 at) {
     return U32(a[at])|(U32(a[at+1])<<8)|(U32(a[at+2])<<16)|(U32(a[at+3])<<24);
@@ -244,7 +245,7 @@ static void failure(Provider &p,U32 sector) {
 static void limits(Provider &p) {
     Image m(p,Bytes(16*KB));
     m.format();
-    for (int i=0;i<15;++i) m.create(("/n"+std::to_string(i)).c_str());
+    for (int i=0;i<14;++i) m.create(("/n"+std::to_string(i)).c_str());
     auto original=m.data;
     CHECK(p.core->create(m.v,"/extra",1)==IFS_FS_NO_SPACE && m.data==original);
     OK(p.core->remove(m.v,"/n0")); m.create("/reuse");
@@ -281,10 +282,37 @@ static void maintenance(Provider &p) {
     m.mount(); m.expect("/a",0,"survive"); m.close();
     std::puts("PASS explicit repair of two free totals and inode link count, duplicate ownership and name rejection");
 }
+static void reserved(Provider &p) {
+    Image m(p,Bytes(3*MB,0x5b));
+    struct Settings { IfsExtFormatOptions opts; U32 blocks[300]; } s{{sizeof(s.opts),0,2048,300},{}};
+    for (U32 i=0;i<300;++i) s.blocks[i]=1500+i;
+    m.h.options_format_id="ext";
+    m.h.options_data=&s; m.h.options_bytes=sizeof s;
+    auto all=m.data;
+    s.blocks[6]=1;
+    CHECK(p.vol->format(&m.h,1,nullptr,0)==IFS_FS_INVALID && all==m.data);
+    s.blocks[6]=1506;
+    OK(p.vol->format(&m.h,1,nullptr,0));
+    m.h.options_format_id=nullptr; m.h.options_data=nullptr; m.h.options_bytes=0;
+    CHECK(word(m.data,1024)==1536 && word(m.data,2048+64+4)==300*KB);
+    auto untouched=[&](){CHECK(!std::memcmp(m.data.data()+1500*KB,all.data()+1500*KB,300*KB));};
+    untouched();
+    m.mount(); clean(m); allocation(m);
+    IfsFsAllocationRangeV2 range{};
+    U32 n=0;
+    OK(p.allocation->map(m.v,1500*KB,&range,1,&n));
+    CHECK(n==1 && range.state==IFS_FS_SPACE_RESERVED && range.length==300*KB);
+    m.create("/around");
+    Bytes data(1777*KB,123);
+    OK(p.core->write(m.v,"/around",0,data.data(),data.size()));
+    clean(m); m.close(); m.mount(); clean(m); m.close();
+    untouched();
+    std::puts("PASS inode 2 reservation, 300 unusable blocks, double indirection and non-default inode density");
+}
 int main(int argc,char **argv) {
     CHECK(argc==2);
     Provider p(argv[1]);
     CHECK(p.handles && p.map && p.allocation && p.vol->check && p.vol->repair && p.vol->scrub);
     for (auto s:{512u,4096u}) { lifecycle(p,s); failure(p,s); }
-    address(p); loadDirectory(p); limits(p); maintenance(p);
+    address(p); reserved(p); loadDirectory(p); limits(p); maintenance(p);
 }

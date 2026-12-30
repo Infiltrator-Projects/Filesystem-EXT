@@ -6,10 +6,11 @@ int main(int argc,char **argv) {
     Provider p(argv[1]);
     std::string step=argv[2];
     const char *path=argv[3];
-    if (step=="create") {
+    if (step=="create" || step=="seed") {
         CHECK(argc==5);
-        Image m(p,Bytes(16*MB));
-        m.format();
+        Image m(p,step=="create"?Bytes(16*MB):readAll(path));
+        if (step=="create") m.format();
+        else m.mount();
         m.create("/etc",IFS_FS_ENTRY_DIRECTORY);
         m.create("/dev",IFS_FS_ENTRY_DIRECTORY);
         m.create("/dev/tty1",IFS_FS_ENTRY_CHAR_DEVICE);
@@ -29,8 +30,10 @@ int main(int argc,char **argv) {
         m.put("/proof",65801*KB,"triple");
         OK(p.meta->hardlink(m.v,"/proof","/alias"));
         OK(p.meta->symlink(m.v,"/short","proof"));
+        U64 errors=0;
+        OK(p.vol->check(m.v,0,&errors)); CHECK(!errors);
         m.close(); m.save(path);
-        std::puts("PASS provider created bootable test media and seeded EXT objects");
+        std::printf("PASS %s disk seeded through Common V2\n",step=="create"?"provider":"mkefs");
     } else {
         Image m(p,readAll(path));
         m.mount();

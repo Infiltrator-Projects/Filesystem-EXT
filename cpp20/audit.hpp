@@ -31,7 +31,7 @@ class Inspector {
     Scratch<Byte> used;
     Scratch<Visit> nodes;
     U32 blocks=0;
-    bool scrub;
+    bool scrub, checkingBad=false;
     int own(U32 id,U32 depth,U32 start,U32 logical) {
         if (!id) return ok;
         if (start>=logical || !d.blockMap.available(id)) return corrupt;
@@ -39,6 +39,8 @@ class Inspector {
         if (used[id/8]&mask) return corrupt;
         used[id/8]|=mask;
         ++blocks;
+        if (d.bad(id)) return checkingBad && !depth ? ok : corrupt;
+        if (checkingBad && !depth) return corrupt;
         if (depth || scrub) {
             Byte raw[blockSize];
             EXT_CHECK(d.fetch(U64(id)*blockSize,raw,blockSize));
@@ -53,7 +55,8 @@ class Inspector {
         return ok;
     }
     int tree(const Inode &n) {
-        if (n.type!=file && n.type!=link && n.type!=directory) return ok;
+        checkingBad=n.ino==2 && d.hasBadInode;
+        if (!checkingBad && n.type!=file && n.type!=link && n.type!=directory) return ok;
         U32 logical=(U64(n.size)+blockSize-1)/blockSize;
         for (U32 i=0;i<9;++i) EXT_CHECK(own(n.zone[i],0,i,logical));
         EXT_CHECK(own(n.zone[9],1,9,logical));
@@ -88,7 +91,7 @@ class Inspector {
                     if (pos<32) return corrupt;
                     continue;
                 }
-                if (!d.nodeMap.available(id) || !len || len>255 || span<len+8) return corrupt;
+                if ((id==2 && d.hasBadInode) || !d.nodeMap.available(id) || !len || len>255 || span<len+8) return corrupt;
                 auto &child=nodes[id];
                 if (++child.refs>65535) return corrupt;
                 if (!pos) {
@@ -149,6 +152,7 @@ public:
         for (U32 i=1;i<=d.g.nodes;++i) {
             if (!d.nodeMap.available(i)) continue;
             auto &v=nodes[i];
+            if (i==2 && d.hasBadInode) continue;
             if (!v.parent && !(d.held(i) && !v.links && !v.refs)) return corrupt;
             if (v.folder) {
                 if (v.dotdot!=v.parent || v.parent>d.g.nodes) return corrupt;

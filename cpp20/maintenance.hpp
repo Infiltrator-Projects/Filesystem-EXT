@@ -64,9 +64,12 @@ int allocationMap(void *id,U64 pos,IfsFsAllocationRangeV2 *out,U32 cap,U32 *used
             if (pos<first) next=first;
             else if (pos<last) {
                 U32 b=pos/blockSize;
-                bool occupied=d.blockMap.available(b);
-                type=occupied ? IFS_FS_SPACE_ALLOCATED : IFS_FS_SPACE_FREE;
-                do { ++b; } while (b<d.g.blocks && d.blockMap.available(b)==occupied);
+                auto state=[&](U32 block)->U32{
+                    if (d.bad(block)) return IFS_FS_SPACE_RESERVED;
+                    return d.blockMap.available(block)?IFS_FS_SPACE_ALLOCATED:IFS_FS_SPACE_FREE;
+                };
+                type=state(b);
+                do { ++b; } while (b<d.g.blocks && state(b)==type);
                 next=U64(b)*blockSize;
             }
             out[(*used)++]={pos,next-pos,type,0};

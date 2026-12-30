@@ -14,7 +14,7 @@ header = struct.pack("<8I", 0o407, len(code), 0, 0, 0, 0, 0, 0)
 Path("build/init").write_bytes(header + code)
 PY
 cd build
-./exchange ./EXT.so create root.img init
+
 test -s zImage
 python3 - <<'PY'
 from pathlib import Path
@@ -40,12 +40,29 @@ boot() {
         exit 1; fi
     grep -Fq "PASS native EXT $1" "$1.log"
 }
-boot exchange
-./exchange ./EXT.so update root.img || {
-    python3 ../tests/linux/diagnose.py root.img
-    ./efsck -vsl root.img
-    exit 1
+native_check() {
+    cp root.img verify.img
+    ./efsck -av verify.img
+    cmp root.img verify.img
+    echo "PASS efsck left disk unchanged"
 }
-boot return
-./exchange ./EXT.so verify root.img
-./efsck -av root.img
+for origin in provider mkefs; do
+    echo "ORIGIN $origin"
+    if [[ $origin == provider ]]; then
+        ./exchange ./EXT.so create root.img init
+    else
+        cp origin.img root.img
+        ./exchange ./EXT.so seed root.img init
+    fi
+    native_check
+    boot exchange
+    ./exchange ./EXT.so update root.img || {
+        python3 ../tests/linux/diagnose.py root.img
+        ./efsck -vsl root.img
+        exit 1
+    }
+    native_check
+    boot return
+    ./exchange ./EXT.so verify root.img
+    native_check
+done

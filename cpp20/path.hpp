@@ -44,7 +44,7 @@ inline int scan(const Disk &d,const Inode &dir,const char *key,U32 length,U32 or
             if (step<8 || step%8 || step>count-at) return corrupt;
             at+=step;
             if (!id || off+at-step<first) continue;
-            if (!size || size>255 || size>step-8 || !d.nodeMap.available(id)) return corrupt;
+            if ((id==2 && d.hasBadInode) || !size || size>255 || size>step-8 || !d.nodeMap.available(id)) return corrupt;
             for (U32 i=0;i<size;++i) if (!p[8+i] || p[8+i]=='/') return corrupt;
             name.assign(reinterpret_cast<const char *>(p+8),size);
             if (key) {
@@ -88,7 +88,7 @@ inline int resolve(const Disk &d,const char *path,bool follow,Name &name,Inode &
             continue;
         }
         if (noLinks) return IFS_FS_ACCESS;
-        if (++links>8) return invalid;
+        if (++links>6) return invalid;
         if (!next.size || next.size>=blockSize) return corrupt;
         U32 tail=end-pos;
         if (tail+next.size>=sizeof rest) return invalid;
