@@ -27,3 +27,5 @@ jobs:
           sudo apt-get install -y --no-install-recommends bin86 qemu-system-x86 gcc-multilib
       - name: Build Linux 0.99.12 with the original EXT driver
         run: bash tests/linux/kernel.sh
+      - name: Boot the provider disk and exchange files twice
+        run: make -j2 exchange

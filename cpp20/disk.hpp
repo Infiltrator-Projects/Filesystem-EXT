@@ -15,8 +15,21 @@ inline U32 le16(const Byte *p) { return U32(p[0]) | U32(p[1])<<8; }
 inline U32 le32(const Byte *p) { return le16(p) | le16(p+2)<<16; }
 inline U64 inodeOffset(U32 ino) { return 2*blockSize+U64(ino-1)*inodeSize; }
 
+constexpr U32 maxFile=0x7fffffffu;
+constexpr U32 maxBlocks=2u*1024*1024;
+constexpr int full=IFS_FS_NO_SPACE, missing=IFS_FS_NOT_FOUND, oom=IFS_FS_NO_MEMORY;
+inline void put16(Byte *p,U32 x) { p[0]=Byte(x); p[1]=Byte(x>>8); }
+inline void put32(Byte *p,U32 x) { put16(p,x); put16(p+2,x>>16); }
+inline void clear(Byte *p,size_t n) { while (n--) *p++=0; }
+inline void copy(Byte *p,const Byte *q,size_t n) { while (n--) *p++=*q++; }
+inline U32 now(const Host &h,U32 fallback=0) {
+    if (!h.realtime_ns) return fallback;
+    U64 sec=h.realtime_ns(h.context)/1000000000;
+    return sec>UINT32_MAX ? UINT32_MAX : U32(sec);
+}
 struct Inode {
     U32 mode, size, type, zone[12];
+    U32 ino, uid, gid, links, mtime;
 };
 
 struct Geometry {
@@ -88,24 +101,65 @@ struct FreeMap {
     }
 };
 
+struct Change {
+    U32 id;
+    Change *chain, *previous;
+    Byte before[blockSize], after[blockSize];
+};
+constexpr U32 buckets=257;
+struct Handle {
+    Handle *next;
+    void *key;
+    U32 ino, flags;
+    U64 cursor;
+    bool dir;
+};
 struct Disk {
     Host host;
     Geometry g;
     FreeMap nodeMap, blockMap;
+    Change **overlay;
+    Handle *handles;
+    bool poisoned;
+
+    bool writable() const { return !(host.capabilities & IFS_FS_HOST_READ_ONLY); }
+    Change *cached(U32 b) const {
+        if (overlay) for (auto c=overlay[b%buckets];c;c=c->chain) if (c->id==b) return c;
+        return nullptr;
+    }
+    int fetch(U64 offset,void *out,U32 size) const {
+        if (size>blockSize-offset%blockSize || offset/blockSize>=g.blocks) return corrupt;
+        if (auto c=cached(offset/blockSize)) {
+            copy(static_cast<Byte *>(out),c->after+offset%blockSize,size);
+            return ok;
+        }
+        return ifs_fs_host_read_bytes_v2(&host,offset,out,size);
+    }
+    bool held(U32 ino) const {
+        for (auto h=handles;h;h=h->next) if (ino==h->ino) return true;
+        return false;
+    }
+    int sync() const {
+        return writable() && host.flush(host.context) ? IFS_FS_IO_ERROR : ok;
+    }
 
     void release() {
         if (nodeMap.bits) host.release(host.context,nodeMap.bits);
         if (blockMap.bits) host.release(host.context,blockMap.bits);
         nodeMap.bits=blockMap.bits=nullptr;
     }
-    int open(const Host &h) {
-        EXT_CHECK(g.load(h));
-        if (!(h.capabilities & IFS_FS_HOST_READ_ONLY)) return IFS_FS_ACCESS;
+    void setHost(const Host &h) {
         // Copy the supported prefix, allowing a host with a shorter ABI.
         auto dst=reinterpret_cast<Byte *>(&host);
         auto src=reinterpret_cast<const Byte *>(&h);
         for (size_t i=0;i<sizeof host;++i) dst[i]=i<h.structure_bytes ? src[i] : 0;
         if (host.structure_bytes>sizeof host) host.structure_bytes=sizeof host;
+    }
+    int open(const Host &h) {
+        EXT_CHECK(g.load(h));
+        poisoned=false;
+        if (!(h.capabilities & IFS_FS_HOST_READ_ONLY) && g.blocks>maxBlocks) return IFS_FS_UNSUPPORTED;
+        setHost(h);
         EXT_CHECK(nodeMap.load(host,root,g.nodes,g.nodeHead,g.freeNodes,true));
         EXT_CHECK(blockMap.load(host,g.firstBlock,g.blocks-1,g.blockHead,g.freeBlocks,false));
         Inode n;
@@ -123,10 +177,12 @@ struct Disk {
     int node(U32 ino,Inode &n) const {
         if (!nodeMap.available(ino)) return corrupt;
         Byte raw[inodeSize];
-        EXT_CHECK(ifs_fs_host_read_bytes_v2(&host,inodeOffset(ino),raw,inodeSize));
+        EXT_CHECK(fetch(inodeOffset(ino),raw,inodeSize));
         n.mode=le16(raw);
         n.size=le32(raw+4);
-        if (!le16(raw+14)) return corrupt;
+        n.ino=ino; n.uid=le16(raw+2); n.gid=le16(raw+12);
+        n.mtime=le32(raw+8); n.links=le16(raw+14);
+        if (!n.links && !held(ino)) return corrupt;
         switch (n.mode & 0170000) {
             case 0100000: n.type=IFS_FS_ENTRY_FILE; break;
             case 0040000: n.type=IFS_FS_ENTRY_DIRECTORY; break;
@@ -156,7 +212,7 @@ struct Disk {
             if (!blockMap.available(physical)) return corrupt;
             U32 slot=(index>>(8*--depth))&255;
             Byte pointer[4];
-            EXT_CHECK(ifs_fs_host_read_bytes_v2(&host,U64(physical)*blockSize+slot*4,pointer,4));
+            EXT_CHECK(fetch(U64(physical)*blockSize+slot*4,pointer,4));
             physical=le32(pointer);
         }
         return (!physical || blockMap.available(physical)) ? ok : corrupt;
@@ -171,7 +227,7 @@ struct Disk {
             U32 within=offset%blockSize;
             U32 take=len<blockSize-within ? len : blockSize-within;
             if (physical) {
-                EXT_CHECK(ifs_fs_host_read_bytes_v2(&host,U64(physical)*blockSize+within,bytes,take));
+                EXT_CHECK(fetch(U64(physical)*blockSize+within,bytes,take));
             } else {
                 if (n.type!=IFS_FS_ENTRY_FILE) return corrupt;
                 for (U32 i=0;i<take;++i) bytes[i]=0;

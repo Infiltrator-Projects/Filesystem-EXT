@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Tiny i386 OMAGIC /etc/init for the disposable Linux 0.99.12 disk.
+static inline int call(int nr,int a,int b,int c) {
+    int r;
+    __asm__ volatile("int $0x80":"=a"(r):"a"(nr),"b"(a),"c"(b),"d"(c):"memory","cc");
+    return r;
+}
+#define sys(n,a,b,c) call(n,(int)(a),(int)(b),(int)(c))
+static void say(const char *s) {
+    while (*s) {
+        __asm__ volatile("outb %0,$0xe9"::"a"(*s));
+        ++s;
+    }
+}
+__attribute__((noreturn)) static void end(int code) {
+    __asm__ volatile("outb %0,$0xf4"::"a"((unsigned char)code));
+    for (;;) {}
+}
+#define STR1(x) #x
+#define STR(x) STR1(x)
+#define CHECK(x) do { if (!(x)) { say("FAIL guest line " STR(__LINE__) " " #x "\n"); end(2); } } while (0)
+static void expect(const char *name,int pos,const char *value) {
+    int fd=sys(5,name,0,0);
+    CHECK(fd>=0);
+    CHECK(sys(19,fd,pos,0)==pos);
+    char data[6];
+    CHECK(sys(3,fd,data,6)==6);
+    for (int i=0;i<6;++i) CHECK(data[i]==value[i]);
+    CHECK(sys(6,fd,0,0)==0);
+}
+static void put(const char *path,int pos,const char *data) {
+    int fd=sys(5,path,0101,0644);
+    CHECK(fd>=0);
+    CHECK(sys(19,fd,pos,0)==pos);
+    CHECK(sys(4,fd,data,6)==6);
+    CHECK(sys(6,fd,0,0)==0);
+}
+__attribute__((section(".start"),noreturn)) void _start(void) {
+    if (sys(20,0,0,0)!=1 || sys(101,0xe9,1,1) || sys(101,0xf4,1,1)) for (;;) {}
+    say("EXT native root entered /etc/init\n");
+    expect("/proof",0,"native");
+    expect("/short",9*1024,"single");
+    expect("/alias",265*1024,"double");
+    expect("/proof",65801*1024,"triple");
+    int again=sys(33,"/answer",0,0)==0;
+    if (!again) {
+        CHECK(sys(39,"/linux",0755,0)==0);
+        put("/linux/temp",0,"kernel");
+        put("/linux/temp",9*1024,"shared");
+        put("/linux/temp",265*1024,"window");
+        CHECK(sys(38,"/linux/temp","/linux/guest",0)==0);
+        CHECK(sys(83,"guest","/linux/pointer",0)==0);
+        CHECK(sys(9,"/linux/guest","/native-link",0)==0);
+        expect("/linux/pointer",0,"kernel");
+    } else {
+        expect("/linux/second",0,"second");
+        expect("/answer",0,"return");
+        put("/answer",0,"accept");
+        put("/linux/last",0,"kernel");
+    }
+    for (int i=0;i<3;++i) sys(36,0,0,0);
+    say(again?"PASS native EXT return\n":"PASS native EXT exchange\n");
+    end(0);
+}

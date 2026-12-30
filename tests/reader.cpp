@@ -129,11 +129,9 @@ static void checkErrors(const Media &original) {
     h.volume_bytes=sizeof m.image-4096;
     reject(IFS_FS_CORRUPT);
     h=m.host();
-    h.capabilities=IFS_FS_HOST_DURABLE|IFS_FS_HOST_EXCLUSIVE;
-    h.write_at=[](void *,U64,const void *,U32)->int{ std::abort(); };
-    h.flush=[](void *)->int{ std::abort(); };
-    reject(IFS_FS_ACCESS);
-    h=m.host();
+    CHECK(core->mount(&h,&v,&info)==0);
+    CHECK(core->create(v,"/deny",IFS_FS_ENTRY_FILE)==IFS_FS_ACCESS);
+    CHECK(core->unmount(v)==0 && !m.outstanding);
     m.failIO=true;
     reject(IFS_FS_IO_ERROR);
     for (int i=0;i<3;++i) {
@@ -183,7 +181,7 @@ int main(int argc,char **argv) {
     CHECK(ifs_fs_api_v2_valid(api,"ext"));
     CHECK(!api->query_group(IFS_FS_GROUP_CORE,3,4));
     core=reinterpret_cast<const IfsFsCoreOpsV2 *>(ifs_fs_group_v2(api,IFS_FS_GROUP_CORE));
-    CHECK(core && !core->write && !core->create && !core->remove && !core->rename && !core->truncate);
+    CHECK(core && core->header.capabilities==IFS_FS_CORE_ALL);
     for (int i=2;i<argc;++i) {
         Media m;
         FILE *f=std::fopen(argv[i],"rb");

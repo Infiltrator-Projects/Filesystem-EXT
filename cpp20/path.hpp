@@ -30,10 +30,11 @@ struct Name {
 
 // Lookup includes "." and "..". Enumeration hides them and skips deleted slots.
 inline int scan(const Disk &d,const Inode &dir,const char *key,U32 length,U32 ordinal,
-                Name &name,Inode &child) {
+                Name &name,Inode &child,U64 *position=nullptr,U64 *cursor=nullptr) {
     if (dir.type!=IFS_FS_ENTRY_DIRECTORY) return invalid;
     Byte block[blockSize];
-    for (U64 off=0;off<dir.size;off+=blockSize) {
+    U64 first=cursor ? *cursor : 0;
+    for (U64 off=first-first%blockSize;off<dir.size;off+=blockSize) {
         U32 count=dir.size-off<blockSize ? dir.size-off : blockSize;
         EXT_CHECK(d.read(dir,off,block,count));
         for (U32 at=0;at<count;) {
@@ -42,7 +43,7 @@ inline int scan(const Disk &d,const Inode &dir,const char *key,U32 length,U32 or
             U32 id=le32(p), step=le16(p+4), size=le16(p+6);
             if (step<8 || step%8 || step>count-at) return corrupt;
             at+=step;
-            if (!id) continue;
+            if (!id || off+at-step<first) continue;
             if (!size || size>255 || size>step-8 || !d.nodeMap.available(id)) return corrupt;
             for (U32 i=0;i<size;++i) if (!p[8+i] || p[8+i]=='/') return corrupt;
             name.assign(reinterpret_cast<const char *>(p+8),size);
@@ -52,6 +53,8 @@ inline int scan(const Disk &d,const Inode &dir,const char *key,U32 length,U32 or
                 if (name.equals(".",1) || name.equals("..",2)) continue;
                 if (ordinal) { --ordinal; continue; }
             }
+            if (position) *position=off+at-step;
+            if (cursor) *cursor=off+at;
             return d.node(id,child);
         }
     }
@@ -60,7 +63,7 @@ inline int scan(const Disk &d,const Inode &dir,const char *key,U32 length,U32 or
 
 // Resolve relative symlinks from the containing directory. Rewriting the
 // remaining path in-place bounds both memory use and symlink traversal.
-inline int resolve(const Disk &d,const char *path,bool follow,Name &name,Inode &node) {
+inline int resolve(const Disk &d,const char *path,bool follow,Name &name,Inode &node,bool noLinks=false) {
     if (!path || !*path) return invalid;
     char rest[4096];
     U32 end=0, pos=0, links=0;
@@ -84,6 +87,7 @@ inline int resolve(const Disk &d,const char *path,bool follow,Name &name,Inode &
             node=next;
             continue;
         }
+        if (noLinks) return IFS_FS_ACCESS;
         if (++links>8) return invalid;
         if (!next.size || next.size>=blockSize) return corrupt;
         U32 tail=end-pos;

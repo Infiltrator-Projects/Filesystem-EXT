@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "path.hpp"
+#include "format.hpp"
 
 namespace ext {
 // Tokens are serial numbers, never caller-provided addresses. Only a short
@@ -66,15 +66,20 @@ int onDisk(void *token,Callback fn,bool closing=false) {
         if (s->busy) return IFS_FS_BUSY;
         s->busy=true;
     }
-    int result=fn(s->disk);
+    int result=(!closing && s->disk.poisoned) ? IFS_FS_IO_ERROR : fn(s->disk);
     Guard guard;
-    if (closing) s->token=nullptr;
+    if (closing && result==ok) s->token=nullptr;
     s->busy=false;
     return result;
 }
 
 int unmount(void *id) {
-    return onDisk(id,[](Disk &d){ d.release(); return ok; },true);
+    return onDisk(id,[](Disk &d){
+        if (d.handles) return IFS_FS_BUSY;
+        if (!d.poisoned) EXT_CHECK(d.sync());
+        d.release();
+        return ok;
+    },true);
 }
 int stat(void *id,const char *path,IfsFsEntryV2 *entry) {
     return onDisk(id,[&](const Disk &d){
@@ -102,20 +107,72 @@ int read(void *id,const char *path,U64 offset,void *buf,U32 bytes) {
         return d.read(file,offset,buf,bytes);
     });
 }
+template<class Fn> int change(void *id,Fn fn) {
+    return onDisk(id,[&](Disk &d){return mutate(d,fn);});
+}
+int write(void *id,const char *path,U64 pos,const void *src,U32 len) {
+    return change(id,[&](Edit &tx){
+        Name name;
+        Inode n;
+        EXT_CHECK(resolve(tx.d,path,true,name,n));
+        if (n.type!=file) return invalid;
+        return tx.write(n,pos,src,len);
+    });
+}
+int create(void *id,const char *path,U32 type) {
+    return change(id,[&](Edit &tx){return createNode(tx,path,type);});
+}
+int remove(void *id,const char *path) {
+    return change(id,[&](Edit &tx){return removeNode(tx,path);});
+}
+int rename(void *id,const char *a,const char *b) {
+    return change(id,[&](Edit &tx){return renameNode(tx,a,b);});
+}
+int truncate(void *id,const char *path,U64 size) {
+    return change(id,[&](Edit &tx){
+        Name name;
+        Inode n;
+        EXT_CHECK(resolve(tx.d,path,true,name,n));
+        if (n.type!=file) return invalid;
+        return tx.resize(n,size);
+    });
+}
+int queryInfo(void *id,IfsFsVolumeInfoV2 *info) {
+    return onDisk(id,[&](Disk &d){return infoFor(d,info);});
+}
+int sync(void *id) { return onDisk(id,[](Disk &d){return d.sync();}); }
+} // namespace ext
+#include "metadata.hpp"
+
+namespace ext {
 constexpr IfsFsCoreOpsV2 core{
-    {IFS_FS_GROUP_ABI_V2,sizeof(IfsFsCoreOpsV2),IFS_FS_GROUP_CORE,0,
-     IFS_FS_CORE_PROBE|IFS_FS_CORE_MOUNT|IFS_FS_CORE_STAT|IFS_FS_CORE_LIST|IFS_FS_CORE_READ},
-    probe,mount,unmount,stat,list,read,nullptr,nullptr,nullptr,nullptr,nullptr
+    {2,sizeof(IfsFsCoreOpsV2),IFS_FS_GROUP_CORE,0,IFS_FS_CORE_ALL},
+    probe,mount,unmount,stat,list,read,write,create,remove,rename,truncate
+};
+constexpr IfsFsVolumeOpsV2 volume{
+    {2,sizeof(IfsFsVolumeOpsV2),IFS_FS_GROUP_VOLUME,0,
+     IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_SYNC|IFS_FS_VOLUME_FORMAT},
+    queryInfo,nullptr,nullptr,sync,nullptr,nullptr,nullptr,nullptr,nullptr,format
+};
+constexpr IfsFsFormatProfileOpsV2 profile{
+    {2,sizeof(IfsFsFormatProfileOpsV2),IFS_FS_GROUP_FORMAT_PROFILE,0,IFS_FS_FORMAT_PROFILE_DEFAULT},
+    defaults
 };
 const IfsFsGroupHeaderV2 *query(U32 group,U32 min,U32 max) {
-    if (group!=IFS_FS_GROUP_CORE || min>core.header.abi_version ||
-        max<core.header.abi_version) return nullptr;
-    return &core.header;
+    if (min>2 || max<2) return nullptr;
+    switch (group) {
+        case IFS_FS_GROUP_METADATA: return &metadata.header;
+        case IFS_FS_GROUP_CORE: return &core.header;
+        case IFS_FS_GROUP_VOLUME: return &volume.header;
+        case IFS_FS_GROUP_FORMAT_PROFILE: return &profile.header;
+        default: return nullptr;
+    }
 }
 constexpr IfsFsModuleApiV2 api{
     IFS_FS_COMMON_ABI_V2,sizeof(IfsFsModuleApiV2),"ext",
     IFS_FS_PROFILE_HOSTED|IFS_FS_PROFILE_FREESTANDING,
-    IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE),query
+    IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)|
+    IFS_FS_GROUP_BIT(IFS_FS_GROUP_METADATA)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE),query
 };
 } // namespace ext
 

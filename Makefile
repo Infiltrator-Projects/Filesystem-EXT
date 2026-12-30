@@ -14,7 +14,7 @@ LINK := -shared -nostdlib -Wl,-z,defs,-Bsymbolic,-z,relro,-z,now,-z,noexecstack
 all: $(MODULE)
 $(OUT):
 	mkdir -p $@
-$(MODULE): cpp20/provider.cpp cpp20/disk.hpp cpp20/path.hpp $(CONTRACT) | $(OUT)
+$(MODULE): cpp20/provider.cpp $(wildcard cpp20/*.hpp) $(CONTRACT) | $(OUT)
 	$(CXX) $(FLAGS) $< $(LINK) -o $@
 check-module: $(MODULE)
 	readelf -d $< > $(OUT)/dynamic.txt
@@ -32,3 +32,9 @@ test: check-module media $(OUT)/reader
 	$(OUT)/reader $(MODULE) $(OUT)/0.96c.img $(OUT)/1.2.13.img $(OUT)/2.0.img
 clean:
 	rm -rf $(OUT)
+
+$(OUT)/exchange: tests/linux/exchange.cpp tests/host.hpp $(CONTRACT) | $(OUT)
+	$(CXX) $(BASE) -O2 $< -ldl -o $@
+.PHONY: exchange
+exchange: $(MODULE) $(OUT)/exchange
+	bash tests/linux/boot.sh

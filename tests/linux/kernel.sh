@@ -17,6 +17,8 @@ test "$(git rev-parse HEAD)" = "$pin"
 sed -i '/read ans <\/dev\/tty/c\    ans=$2' Configure
 sed -i -E '/CONFIG_(SCSI|BLK_DEV_XD|ETHERCARDS|CDU31A|MCD|TAPE_QIC02|NFS_FS|MSDOS_FS|XIA_FS|EXT2_FS|ISO9660_FS) y$/s/ y$/ n/' config.in
 sed -i '/^CC[[:space:]]*=/s/$/ -fno-pie -fno-pic -fno-delete-null-pointer-checks/' Makefile
+# Forward the guest kernel console to QEMU's debug port for CI diagnostics.
+sed -i '/log_buf.*= buf\[j\];/a\        __asm__ volatile("outb %0,$0xe9"::"a"(buf[j]));' kernel/printk.c
 {
     make config && grep '^#define CONFIG_EXT_FS 1' include/linux/autoconf.h &&
     make dep && make
