@@ -47,12 +47,12 @@ native_check() {
     cmp root.img verify.img
     echo "PASS efsck left disk unchanged"
 }
-for origin in provider mkefs; do
+for origin in provider mkefs provider-bad mkefs-bad; do
     echo "ORIGIN $origin"
-    if [[ $origin == provider ]]; then
-        ./exchange ./EXT.so create root.img init
+    if [[ $origin == provider* ]]; then
+        ./exchange ./EXT.so "$origin" root.img init
     else
-        cp origin.img root.img
+        cp "$origin.img" root.img
         ./exchange ./EXT.so seed root.img init
     fi
     native_check
@@ -64,6 +64,11 @@ for origin in provider mkefs; do
     }
     native_check
     boot return
+    ./exchange ./EXT.so verify root.img
+    native_check
+    # On a copy, deliberately lose both list heads. Rebuild them without
+    # writing file payloads, and compare the result with both readers.
+    ./exchange ./EXT.so recover root.img
     ./exchange ./EXT.so verify root.img
     native_check
 done

@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: make -j2 test
@@ -18,24 +18,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Install historical kernel test tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends bin86 qemu-system-x86 gcc-multilib
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20 update -qq
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20 install -y --no-install-recommends bin86 qemu-system-x86 gcc-multilib
       - name: Build Linux 0.99.12 with the original EXT driver
         run: bash tests/linux/kernel.sh
       - name: Build original mkefs and efsck from the 1993 sources
         run: bash tests/linux/tools.sh
-      - name: Boot the provider disk and exchange files twice
+      - name: Exchange four EXT root disks with Linux and validate recovery
         run: make -j2 exchange
   sanitized:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: bash tests/sanitize.sh

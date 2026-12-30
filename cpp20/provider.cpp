@@ -8,8 +8,9 @@ struct Slot {
     Disk disk;
     void *token;
     bool busy;
+    Slot *next;
 };
-static Slot slots[16];
+static Slot *slots;
 static uintptr_t serial;
 static unsigned char locked;
 struct Guard {
@@ -30,29 +31,27 @@ int probe(const Host *h,U32 *variant) {
 int mount(const Host *h,void **out,IfsFsVolumeInfoV2 *info) {
     if (!out) return invalid;
     *out=nullptr;
-    if (!h || !info || info->structure_bytes<sizeof *info) return invalid;
-    Slot *s=nullptr;
-    {
-        Guard guard;
-        for (auto &candidate:slots) {
-            if (!candidate.token && !candidate.busy) { s=&candidate; break; }
-        }
-        if (!s || serial==UINTPTR_MAX) return IFS_FS_BUSY;
-        s->busy=true;
-        s->token=reinterpret_cast<void *>(++serial);
-    }
+    if (!ifs_fs_host_v2_valid(h) || !info || info->structure_bytes<sizeof *info) return invalid;
+    auto s=static_cast<Slot *>(h->allocate(h->context,sizeof(Slot)));
+    if (!s) return oom;
+    clear(reinterpret_cast<Byte *>(s),sizeof(Slot));
     int status=s->disk.open(*h);
     if (!status) status=validate(s->disk);
     if (status==ok) {
-        const Geometry &g=s->disk.g;
-        *info={sizeof(*info),1,255,blockSize,U64(g.blocks)*blockSize,U64(g.freeBlocks)*blockSize};
-    } else {
-        s->disk.release();
+        Guard guard;
+        if (serial==UINTPTR_MAX) status=IFS_FS_BUSY;
+        else {
+            const Geometry &g=s->disk.g;
+            *info={sizeof(*info),1,255,blockSize,U64(g.blocks)*blockSize,U64(g.freeBlocks)*blockSize};
+            *out=s->token=reinterpret_cast<void *>(++serial);
+            s->next=slots;
+            slots=s;
+        }
     }
-    Guard guard;
-    if (status==ok) *out=s->token;
-    else s->token=nullptr;
-    s->busy=false;
+    if (status!=ok) {
+        s->disk.release();
+        h->release(h->context,s);
+    }
     return status;
 }
 
@@ -62,15 +61,22 @@ int onDisk(void *token,Callback fn,bool closing=false,bool allowPoisoned=false) 
     Slot *s=nullptr;
     {
         Guard guard;
-        for (auto &candidate:slots) if (candidate.token==token) { s=&candidate; break; }
+        for (s=slots;s && s->token!=token;s=s->next) {}
         if (!s) return invalid;
         if (s->busy) return IFS_FS_BUSY;
         s->busy=true;
     }
     int result=(!closing && !allowPoisoned && s->disk.poisoned) ? IFS_FS_IO_ERROR : fn(s->disk);
-    Guard guard;
-    if (closing && result==ok) s->token=nullptr;
-    s->busy=false;
+    bool remove=closing && result==ok;
+    {
+        Guard guard;
+        if (remove) {
+            Slot **at=&slots;
+            while (*at!=s) at=&(*at)->next;
+            *at=s->next;
+        } else s->busy=false;
+    }
+    if (remove) s->disk.host.release(s->disk.host.context,s);
     return result;
 }
 

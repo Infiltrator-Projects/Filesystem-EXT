@@ -63,7 +63,9 @@ inline int scan(const Disk &d,const Inode &dir,const char *key,U32 length,U32 or
 
 // Resolve relative symlinks from the containing directory. Rewriting the
 // remaining path in-place bounds both memory use and symlink traversal.
-inline int resolve(const Disk &d,const char *path,bool follow,Name &name,Inode &node,bool noLinks=false) {
+inline int resolve(const Disk &d,const char *path,bool follow,Name &name,Inode &node,
+                   bool noLinks=false,bool *absent=nullptr) {
+    if (absent) *absent=false;
     if (!path || !*path) return invalid;
     char rest[4096];
     U32 end=0, pos=0, links=0;
@@ -82,7 +84,15 @@ inline int resolve(const Disk &d,const char *path,bool follow,Name &name,Inode &
         while (pos<end && rest[pos]!='/') ++pos;
         if (pos-start>255) return invalid;
         Inode next;
-        EXT_CHECK(scan(d,node,rest+start,pos-start,0,name,next));
+        int rc=scan(d,node,rest+start,pos-start,0,name,next);
+        // On a missing final component, keep the resolved parent, including
+        // the containing directory of a relative, dangling symbolic link.
+        if (rc==missing && absent && pos==end) {
+            name.assign(rest+start,pos-start);
+            if (name.equals(".",1) || name.equals("..",2)) return corrupt;
+            *absent=true;
+        }
+        if (rc) return rc;
         if (next.type!=IFS_FS_ENTRY_LINK || (!follow && pos==end)) {
             node=next;
             continue;

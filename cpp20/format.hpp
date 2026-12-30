@@ -40,6 +40,14 @@ class Formatter {
         }
         return ok;
     }
+    int excludeSector(U32 id) {
+        if (id>=blocks) return invalid;
+        U32 group=h.logical_sector_bytes/blockSize;
+        if (!group) group=1;
+        U32 base=id-id%group;
+        for (U32 off=0;off<group;++off) EXT_CHECK(exclude(base+off));
+        return ok;
+    }
     int write(U32 id,const Byte *block) {
         if (h.cancelled && h.cancelled(h.context)) return IFS_FS_BUSY;
         return ifs_fs_host_write_bytes_v2(&h,U64(id)*blockSize,block,blockSize);
@@ -92,11 +100,7 @@ class Formatter {
         for (U32 i=0;i<options.bad_block_count;++i) {
             U32 id;
             copy(reinterpret_cast<Byte *>(&id),data+sizeof options+i*4,4);
-            if (id>=blocks) return invalid;
-            U32 group=h.logical_sector_bytes/blockSize;
-            if (!group) group=1;
-            U32 base=id-id%group;
-            for (U32 off=0;off<group;++off) EXT_CHECK(exclude(base+off));
+            EXT_CHECK(excludeSector(id));
         }
         if (options.flags&IFS_EXT_TEST_BLOCKS) {
             Byte buf[blockSize];
@@ -104,8 +108,8 @@ class Formatter {
                 if (h.cancelled && h.cancelled(h.context)) return IFS_FS_BUSY;
                 int rc=ifs_fs_host_read_bytes_v2(&h,U64(id)*blockSize,buf,blockSize);
                 if (rc==IFS_FS_IO_ERROR) {
-                    if (id<first) return rc;
-                    EXT_CHECK(exclude(id));
+                    int status=excludeSector(id);
+                    if (status) return status==invalid ? rc : status;
                 } else if (rc) return rc;
             }
         }

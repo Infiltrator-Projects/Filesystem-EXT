@@ -14,4 +14,12 @@ typedef struct {
     uint32_t bytes_per_inode; /* 0 selects the historical default of 4096 */
     uint32_t bad_block_count;
 } IfsExtFormatOptions;
+/* Optional mount setting. Reconstruct allocation from inode ownership.
+ * A separate volume.repair call is required before the first mutation.
+ * Never pass this structure to format(). */
+#define IFS_EXT_REBUILD_FREE_LISTS 1u
+typedef struct {
+    uint32_t structure_bytes;
+    uint32_t flags;
+} IfsExtRecoveryOptions;
 #endif

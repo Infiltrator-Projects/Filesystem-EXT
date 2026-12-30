@@ -16,11 +16,12 @@ inline int lookupOpen(Disk &d,const char *path,U32 flags,bool dir,Inode &n) {
         EXT_CHECK(place.find(d,path,noLinks));
         if (place.exists) return IFS_FS_EXISTS;
     }
-    int rc=resolve(d,path,true,scratch,n,noLinks);
-    if (rc==missing && creating) {
-        Place place;
-        EXT_CHECK(place.find(d,path,noLinks));
-        if (place.exists) return missing;
+    bool absent=false;
+    int rc=resolve(d,path,true,scratch,n,noLinks,creating?&absent:nullptr);
+    if (rc==missing && absent) {
+        Place place{};
+        place.dir=n;
+        place.leaf=scratch;
         EXT_CHECK(mutate(d,[&](Edit &tx){return add(tx,place,file);}));
         n=place.object;
         return ok;

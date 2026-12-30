@@ -96,6 +96,31 @@ public:
     }
     // Both lists are stacks. An empty header is the last available object
     // of its group. A full group makes the next returned object a new head.
+    int relist(bool inode) {
+        auto &map=inode?d.nodeMap:d.blockMap;
+        auto &head=inode?d.g.nodeHead:d.g.blockHead;
+        U32 total=inode?d.g.freeNodes:d.g.freeBlocks;
+        U32 length=inode?inodeSize:blockSize;
+        U32 capacity=length/4-2, entries=capacity;
+        head=0;
+        Byte *p=nullptr;
+        for (U32 id=map.limit;id>=map.first;--id) {
+            if (map.available(id)) continue;
+            if (!total) return corrupt;
+            --total;
+            if (entries==capacity) {
+                EXT_CHECK(record(id,inode,p));
+                clear(p,length);
+                put32(p+length-4,head);
+                head=id;
+                entries=0;
+            } else {
+                put32(p+4*(++entries),id);
+                put32(p,entries);
+            }
+        }
+        return total?corrupt:ok;
+    }
     int take(bool inode,U32 &id) {
         auto &head=inode?d.g.nodeHead:d.g.blockHead;
         auto &total=inode?d.g.freeNodes:d.g.freeBlocks;

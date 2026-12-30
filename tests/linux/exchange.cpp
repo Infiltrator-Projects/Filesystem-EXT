@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../host.hpp"
+#include <ext_format.h>
 
 int main(int argc,char **argv) {
     CHECK(argc>=4);
     Provider p(argv[1]);
     std::string step=argv[2];
     const char *path=argv[3];
-    if (step=="create" || step=="seed") {
+    if (step=="provider" || step=="provider-bad" || step=="seed") {
         CHECK(argc==5);
-        Image m(p,step=="create"?Bytes(16*MB):readAll(path));
-        if (step=="create") m.format();
-        else m.mount();
+        Image m(p,step=="seed"?readAll(path):Bytes(16*MB));
+        struct Settings { IfsExtFormatOptions opts; U32 blocks[300]; } s{{sizeof(s.opts),0,2048,300},{}};
+        if (step=="provider-bad") {
+            for (U32 i=0;i<300;++i) s.blocks[i]=9000+i;
+            m.h.options_format_id="ext"; m.h.options_data=&s; m.h.options_bytes=sizeof s;
+        }
+        if (step=="seed") m.mount();
+        else m.format();
         m.create("/etc",IFS_FS_ENTRY_DIRECTORY);
         m.create("/dev",IFS_FS_ENTRY_DIRECTORY);
         m.create("/dev/tty1",IFS_FS_ENTRY_CHAR_DEVICE);
@@ -36,7 +42,18 @@ int main(int argc,char **argv) {
         U64 errors=0;
         OK(p.vol->check(m.v,0,&errors)); CHECK(!errors);
         m.close(); m.save(path);
-        std::printf("PASS %s disk seeded through Common V2\n",step=="create"?"provider":"mkefs");
+        std::printf("PASS %s disk seeded through Common V2\n",step=="seed"?"mkefs":"provider");
+    } else if (step=="recover") {
+        Image m(p,readAll(path));
+        std::memset(m.data.data()+KB+8,0xff,4);
+        std::memset(m.data.data()+KB+16,0xff,4);
+        IfsExtRecoveryOptions recover{sizeof recover,IFS_EXT_REBUILD_FREE_LISTS};
+        m.h.options_format_id="ext"; m.h.options_data=&recover; m.h.options_bytes=sizeof recover;
+        m.mount();
+        U64 fixed=0;
+        OK(p.vol->repair(m.v,0,&fixed)); CHECK(fixed==2);
+        m.close(); m.save(path);
+        std::puts("PASS reconstructed both destroyed free lists on a Linux-written image");
     } else {
         Image m(p,readAll(path));
         m.mount();

@@ -293,7 +293,8 @@ static void reserved(Provider &p) {
     CHECK(p.vol->format(&m.h,1,nullptr,0)==IFS_FS_INVALID && all==m.data);
     s.blocks[6]=1506;
     OK(p.vol->format(&m.h,1,nullptr,0));
-    m.h.options_format_id=nullptr; m.h.options_data=nullptr; m.h.options_bytes=0;
+    U32 variant=0;
+    OK(p.core->probe(&m.h,&variant)); CHECK(variant==1);
     CHECK(word(m.data,1024)==1536 && word(m.data,2048+64+4)==300*KB);
     auto untouched=[&](){CHECK(!std::memcmp(m.data.data()+1500*KB,all.data()+1500*KB,300*KB));};
     untouched();
@@ -309,10 +310,99 @@ static void reserved(Provider &p) {
     untouched();
     std::puts("PASS inode 2 reservation, 300 unusable blocks, double indirection and non-default inode density");
 }
+static void reconstruction(Provider &p) {
+    Image m(p,Bytes(2*MB));
+    m.format();
+    m.create("/d",IFS_FS_ENTRY_DIRECTORY);
+    m.create("/d/f"); m.put("/d/f",65801*KB,"intact");
+    OK(p.meta->hardlink(m.v,"/d/f","/other"));
+    OK(p.vol->query(m.v,&m.info));
+    U64 free=m.info.free_bytes;
+    m.close();
+    U32 rootBlock=word(m.data,2*KB+16);
+    U32 fileId=word(m.data,rootBlock*KB+48);
+    U32 record=2*KB+(fileId-1)*64;
+    set(m.data,1032,0xffffffff); set(m.data,1040,1);
+    m.data[record+14]=0;
+    auto broken=m.data;
+    CHECK(p.core->mount(&m.h,&m.v,&m.info)==IFS_FS_CORRUPT && !m.v && !m.allocations);
+    IfsExtRecoveryOptions recover{sizeof recover,IFS_EXT_REBUILD_FREE_LISTS};
+    m.h.options_format_id="ext"; m.h.options_data=&recover; m.h.options_bytes=sizeof recover;
+    m.mount();
+    m.expect("/other",65801*KB,"intact");
+    U64 count=0;
+    OK(p.vol->check(m.v,0,&count)); CHECK(count==3);
+    CHECK(p.core->create(m.v,"/new",1)==IFS_FS_CORRUPT && m.data==broken);
+    m.failWrite=3;
+    CHECK(p.vol->repair(m.v,0,&count)==IFS_FS_IO_ERROR && !count && m.data==broken);
+    OK(p.vol->repair(m.v,0,&count)); CHECK(count==3);
+    CHECK(m.data[record+14]==2 && m.info.free_bytes==free);
+    clean(m); allocation(m); m.close();
+    m.h.options_format_id=nullptr; m.h.options_data=nullptr; m.h.options_bytes=0;
+    m.mount(); m.expect("/d/f",65801*KB,"intact");
+    m.create("/new"); m.put("/new",0,"fresh"); clean(m); m.close();
+    m.data=broken;
+    set(m.data,record+16,rootBlock);
+    m.h.options_format_id="ext"; m.h.options_data=&recover; m.h.options_bytes=sizeof recover;
+    auto ambiguous=m.data;
+    CHECK(p.core->mount(&m.h,&m.v,&m.info)==IFS_FS_CORRUPT && !m.v && !m.allocations);
+    CHECK(m.data==ambiguous);
+    std::puts("PASS free list reconstruction, zero link count, repair rollback and ownership conflict refusal");
+}
+static void badScan(Provider &p) {
+    Image m(p,Bytes(MB,0x53),4096);
+    IfsExtFormatOptions opts{sizeof opts,IFS_EXT_TEST_BLOCKS,0,0};
+    m.h.options_format_id="ext"; m.h.options_data=&opts; m.h.options_bytes=sizeof opts;
+    auto original=m.data;
+    m.failRead=2;
+    CHECK(p.vol->format(&m.h,1,nullptr,0)==IFS_FS_IO_ERROR && m.data==original);
+    m.failRead=202;
+    m.format(); clean(m);
+    CHECK(word(m.data,2048+64+4)==4096);
+    for (U32 i=0;i<4;i++) CHECK(word(m.data,2048+64+16+i*4)==200+i);
+    CHECK(!std::memcmp(m.data.data()+200*KB,original.data()+200*KB,4096));
+    m.close();
+    std::puts("PASS read scan aborts on bad metadata and reserves the entire faulty 4096-byte sector");
+}
+static void linkOpen(Provider &p) {
+    Image m(p,Bytes(64*KB));
+    m.format(); m.create("/d",IFS_FS_ENTRY_DIRECTORY);
+    OK(p.meta->symlink(m.v,"/d/target","../real"));
+    OK(p.meta->symlink(m.v,"/absolute","/d/target"));
+    U32 flags=IFS_FS_OPEN_CREATE|IFS_FS_OPEN_WRITE;
+    void *h=nullptr;
+    CHECK(p.handles->open(m.v,"/absolute",flags|IFS_FS_OPEN_EXCLUSIVE,&h)==IFS_FS_EXISTS && !h);
+    CHECK(p.handles->open(m.v,"/absolute",flags|IFS_FS_OPEN_NOFOLLOW,&h)==IFS_FS_ACCESS && !h);
+    CHECK(p.handles->open(m.v,"/absent/f",flags,&h)==IFS_FS_NOT_FOUND && !h);
+    OK(p.handles->open(m.v,"/absolute",flags,&h));
+    U32 bytes=0;
+    OK(p.handles->pwrite(m.v,h,0,"new",3,&bytes)); CHECK(bytes==3);
+    OK(p.handles->close(m.v,h));
+    m.expect("/absolute",0,"new"); m.expect("/real",0,"new");
+    for (int i=0;i<7;++i) {
+        auto path="/s"+std::to_string(i);
+        auto target=i?"/s"+std::to_string(i-1):"/real";
+        OK(p.meta->symlink(m.v,path.c_str(),target.c_str()));
+    }
+    m.expect("/s5",0,"new");
+    CHECK(p.handles->open(m.v,"/s6",IFS_FS_OPEN_READ,&h)==IFS_FS_INVALID && !h);
+    clean(m); m.close();
+    m.h.capabilities=IFS_FS_HOST_READ_ONLY|IFS_FS_HOST_CLOCK;
+    m.h.write_at=nullptr; m.h.flush=nullptr;
+    void *keys[48]{};
+    for (auto &key:keys) OK(p.core->mount(&m.h,&key,&m.info));
+    for (auto key:keys) {
+        char data[3];
+        OK(p.core->read(key,"/real",0,data,3)); CHECK(!std::memcmp(data,"new",3));
+        OK(p.core->unmount(key));
+        CHECK(p.core->unmount(key)==IFS_FS_INVALID);
+    }
+    std::puts("PASS create through dangling links, six traversals and 48 simultaneous read-only mounts");
+}
 int main(int argc,char **argv) {
     CHECK(argc==2);
     Provider p(argv[1]);
     CHECK(p.handles && p.map && p.allocation && p.vol->check && p.vol->repair && p.vol->scrub);
     for (auto s:{512u,4096u}) { lifecycle(p,s); failure(p,s); }
-    address(p); reserved(p); loadDirectory(p); limits(p); maintenance(p);
+    address(p); reconstruction(p); badScan(p); linkOpen(p); reserved(p); loadDirectory(p); limits(p); maintenance(p);
 }

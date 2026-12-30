@@ -10,7 +10,7 @@ FLAGS := $(BASE) -O2 -ffreestanding -nostdinc -isystem "$(shell $(CXX) -print-fi
          -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics
 LINK := -shared -nostdlib -Wl,-z,defs,-Bsymbolic,-z,relro,-z,now,-z,noexecstack
 
-.PHONY: all check-module media test clean
+.PHONY: all check-module check-reference media test clean
 all: $(MODULE)
 $(OUT):
 	mkdir -p $@
@@ -24,7 +24,9 @@ check-module: $(MODULE)
 	nm -D --defined-only $< > $(OUT)/exports.txt
 	test "$$(awk '{print $$3}' $(OUT)/exports.txt)" = infiltrator_filesystem_api_v2
 	@echo "PASS no shared library dependencies or unresolved symbols, one Common V2 export"
-media: | $(OUT)
+check-reference:
+	sha256sum --strict -c reference/SOURCES.sha256
+media: check-reference | $(OUT)
 	bash tests/media.sh $(OUT)
 $(OUT)/reader: tests/reader.cpp $(CONTRACT) | $(OUT)
 	$(CXX) $(BASE) -O2 $< -ldl -o $@
@@ -34,7 +36,7 @@ test: check-module media $(OUT)/reader $(OUT)/lifecycle
 clean:
 	rm -rf $(OUT)
 
-$(OUT)/exchange: tests/linux/exchange.cpp tests/host.hpp $(CONTRACT) | $(OUT)
+$(OUT)/exchange: tests/linux/exchange.cpp tests/host.hpp include/ext_format.h $(CONTRACT) | $(OUT)
 	$(CXX) $(BASE) -O2 $< -ldl -o $@
 .PHONY: exchange
 exchange: $(MODULE) $(OUT)/exchange

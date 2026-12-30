@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <infiltratr/filesystem_module_v2.h>
+#include <ext_format.h>
 
 namespace ext {
 using Host = IfsFsHostRuntimeV2;
@@ -34,10 +35,11 @@ struct Inode {
 
 struct Geometry {
     U32 nodes, blocks, firstBlock, blockHead, freeBlocks, nodeHead, freeNodes;
-    int load(const Host &h,bool strict=true) {
+    int load(const Host &h,bool strict=true,bool reconstruct=false) {
         if (!ifs_fs_host_v2_valid(&h) || h.volume_bytes<2*blockSize) return invalid;
         if (ifs_fs_host_legacy_codepage_v2(&h) ||
-            (h.structure_bytes>=IFS_FS_HOST_V2_OPTIONS_BYTES && h.options_bytes))
+            (h.structure_bytes>=IFS_FS_HOST_V2_OPTIONS_BYTES && h.options_bytes &&
+             !ifs_fs_format_id_equal(h.options_format_id,"ext")))
             return IFS_FS_UNSUPPORTED;
         Byte s[58];
         EXT_CHECK(ifs_fs_host_read_bytes_v2(&h,blockSize,s,sizeof s));
@@ -50,8 +52,8 @@ struct Geometry {
         if (!nodes || nodes==UINT32_MAX || U64(blocks)*blockSize>h.volume_bytes || firstBlock>=blocks ||
             inodeOffset(nodes)+inodeSize>U64(firstBlock)*blockSize ||
             (strict && (freeNodes>=nodes || freeBlocks>blocks-firstBlock)) ||
-            (blockHead && (blockHead<firstBlock || blockHead>=blocks)) ||
-            (nodeHead && (nodeHead<=root || nodeHead>nodes)) ||
+            (!reconstruct && blockHead && (blockHead<firstBlock || blockHead>=blocks)) ||
+            (!reconstruct && nodeHead && (nodeHead<=root || nodeHead>nodes)) ||
             (strict && (bool(freeNodes)!=bool(nodeHead) || bool(freeBlocks)!=bool(blockHead))))
             return corrupt;
         return ok;
@@ -124,7 +126,7 @@ struct Disk {
     FreeMap nodeMap, blockMap;
     Change *overlay[buckets];
     Handle *handles;
-    bool poisoned, needsRepair, hasBadInode;
+    bool poisoned, needsRepair, hasBadInode, rebuilding;
     Byte *badBlocks;
     bool bad(U32 id) const {
         return badBlocks && id<g.blocks && (badBlocks[id/8]&(1u<<(id%8)));
@@ -187,16 +189,47 @@ struct Disk {
         auto src=reinterpret_cast<const Byte *>(&h);
         for (size_t i=0;i<sizeof host;++i) dst[i]=i<h.structure_bytes ? src[i] : 0;
         if (host.structure_bytes>sizeof host) host.structure_bytes=sizeof host;
+        // Formatter hints are only needed for the duration of format().
+        host.options_format_id=nullptr; host.options_data=nullptr; host.options_bytes=0;
     }
-    int open(const Host &h) {
+    // An EXT free-inode head stores a count (0..14) in its mode
+    // field. A typed inode is never silently reclaimed as free. The
+    // validator must prove every such inode reachable from the root.
+    int recoverNodes() {
+        U32 remaining=g.nodes;
+        for (U32 i=1;i<=g.nodes;++i) {
+            if (host.cancelled && host.cancelled(host.context)) return IFS_FS_BUSY;
+            Byte raw[inodeSize];
+            EXT_CHECK(fetch(inodeOffset(i),raw,sizeof raw));
+            if (le16(raw)&0170000) continue;
+            if (i==root) return corrupt;
+            if (i==2 && !le16(raw) && !le16(raw+14)) continue;
+            if (le32(raw)>14) return corrupt;
+            EXT_CHECK(nodeMap.mark(i,remaining));
+        }
+        g.freeNodes=g.nodes-remaining;
+        return ok;
+    }
+    int open(const Host &h,bool reconstruct=false) {
         if (!ifs_fs_host_v2_valid(&h)) return invalid;
-        bool strict=h.capabilities&IFS_FS_HOST_READ_ONLY;
-        EXT_CHECK(g.load(h,strict));
-        needsRepair=false;
+        if (h.structure_bytes>=IFS_FS_HOST_V2_OPTIONS_BYTES && h.options_bytes) {
+            if (!ifs_fs_format_id_equal(h.options_format_id,"ext")) return IFS_FS_UNSUPPORTED;
+            if (h.options_bytes==sizeof(IfsExtRecoveryOptions)) {
+                IfsExtRecoveryOptions opts;
+                copy(reinterpret_cast<Byte *>(&opts),static_cast<const Byte *>(h.options_data),sizeof opts);
+                if (opts.structure_bytes!=sizeof opts || opts.flags!=IFS_EXT_REBUILD_FREE_LISTS) return invalid;
+                reconstruct=true;
+            } else if (h.options_bytes<sizeof(IfsExtFormatOptions)) return invalid;
+        }
+        rebuilding=reconstruct;
+        bool strict=(h.capabilities&IFS_FS_HOST_READ_ONLY) && !rebuilding;
+        EXT_CHECK(g.load(h,strict,rebuilding));
+        needsRepair=rebuilding;
         poisoned=false;
         setHost(h);
-        EXT_CHECK(nodeMap.load(host,root,g.nodes,g.nodeHead,g.freeNodes,true,strict));
-        EXT_CHECK(blockMap.load(host,g.firstBlock,g.blocks-1,g.blockHead,g.freeBlocks,false,strict));
+        EXT_CHECK(nodeMap.load(host,root,g.nodes,rebuilding?0:g.nodeHead,g.freeNodes,true,strict));
+        EXT_CHECK(blockMap.load(host,g.firstBlock,g.blocks-1,rebuilding?0:g.blockHead,g.freeBlocks,false,strict));
+        if (rebuilding) EXT_CHECK(recoverNodes());
         EXT_CHECK(loadBad());
         Inode n;
         EXT_CHECK(node(root,n));
@@ -218,7 +251,7 @@ struct Disk {
         n.size=le32(raw+4);
         n.ino=ino; n.uid=le16(raw+2); n.gid=le16(raw+12);
         n.mtime=le32(raw+8); n.links=le16(raw+14);
-        if (!n.links && !held(ino) && !(ino==2 && hasBadInode)) return corrupt;
+        if (!n.links && !rebuilding && !held(ino) && !(ino==2 && hasBadInode)) return corrupt;
         switch (n.mode & 0170000) {
             case 0: if (ino!=2 || !hasBadInode) return corrupt;
                     n.type=0; break;

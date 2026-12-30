@@ -6,7 +6,9 @@ namespace ext {
 inline int confirmMaps(Disk &d) {
     Disk test{};
     struct Finally { Disk &x; ~Finally(){x.release();} } cleanup{test};
-    EXT_CHECK(test.open(d.host));
+    EXT_CHECK(test.open(d.host,d.rebuilding));
+    if (d.rebuilding) EXT_CHECK(validate(test));
+    if (d.hasBadInode!=test.hasBadInode) return corrupt;
     auto &a=d.g;
     auto &b=test.g;
     if (a.nodes!=b.nodes || a.blocks!=b.blocks || a.firstBlock!=b.firstBlock ||
@@ -15,7 +17,7 @@ inline int confirmMaps(Disk &d) {
     for (U32 i=root;i<=a.nodes;++i)
         if (d.nodeMap.available(i)!=test.nodeMap.available(i)) return corrupt;
     for (U32 i=a.firstBlock;i<a.blocks;++i)
-        if (d.blockMap.available(i)!=test.blockMap.available(i)) return corrupt;
+        if (d.blockMap.available(i)!=test.blockMap.available(i) || d.bad(i)!=test.bad(i)) return corrupt;
     return ok;
 }
 inline int inspect(void *id,U32 flags,U64 *errors,bool data) {
@@ -42,7 +44,7 @@ int repair(void *id,U32 flags,U64 *repaired) {
         Edit tx(d);
         EXT_CHECK(Inspector(d,false).run(fixes,&tx));
         EXT_CHECK(tx.commit());
-        d.needsRepair=false;
+        d.rebuilding=d.needsRepair=false;
         *repaired=fixes;
         return ok;
     });

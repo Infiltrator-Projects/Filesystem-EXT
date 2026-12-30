@@ -132,7 +132,7 @@ class Inspector {
     }
 public:
     Inspector(Disk &disk,bool readData):d(disk),used(disk.host),nodes(disk.host),scrub(readData) {}
-    int run(U64 &errors,Edit *fix=nullptr) {
+    int run(U64 &errors,Edit *fix=nullptr,bool reconstruct=false) {
         errors=0;
         EXT_CHECK(used.allocate((U64(d.g.blocks)+7)/8));
         EXT_CHECK(nodes.allocate(U64(d.g.nodes)+1));
@@ -147,6 +147,12 @@ public:
             nodes[i].folder=n.type==directory;
             EXT_CHECK(tree(n));
             if (n.type==directory) EXT_CHECK(folder(n));
+        }
+        if (reconstruct) {
+            U32 remaining=d.g.blocks-d.g.firstBlock;
+            for (U32 i=d.g.firstBlock;i<d.g.blocks;++i)
+                if (!(used[i/8]&(1u<<(i%8)))) EXT_CHECK(d.blockMap.mark(i,remaining));
+            d.g.freeBlocks=d.g.blocks-d.g.firstBlock-remaining;
         }
         if (blocks!=d.g.blocks-d.g.firstBlock-d.g.freeBlocks) return corrupt;
         for (U32 i=1;i<=d.g.nodes;++i) {
@@ -177,6 +183,13 @@ public:
         EXT_CHECK(d.fetch(blockSize,s,sizeof s));
         if (le32(s+12)!=d.g.freeBlocks) ++errors;
         if (le32(s+20)!=d.g.freeNodes) ++errors;
+        if (d.rebuilding) {
+            errors+=2;
+            if (fix) {
+                EXT_CHECK(fix->relist(true));
+                EXT_CHECK(fix->relist(false));
+            }
+        }
         if (fix && errors) {
             Byte *raw;
             EXT_CHECK(fix->block(1,raw));
@@ -186,9 +199,9 @@ public:
 };
 
 inline int validate(Disk &d) {
-    if (!d.writable()) return ok;
+    if (!d.writable() && !d.rebuilding) return ok;
     U64 errors;
-    EXT_CHECK(Inspector(d,false).run(errors));
+    EXT_CHECK(Inspector(d,false).run(errors,nullptr,d.rebuilding));
     d.needsRepair=errors!=0;
     return ok;
 }

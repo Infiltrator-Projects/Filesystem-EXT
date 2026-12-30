@@ -12,7 +12,14 @@ for tool in mkefs efsck; do
         -Ibuild/oracle -Ireference/1.2.13/include "build/oracle/$tool.c" -o "build/$tool"
 done
 cd build
-truncate -s 16M origin.img
-./mkefs origin.img 16384
-./efsck -av origin.img
+truncate -s 0 mkefs.img mkefs-bad.img
+truncate -s 16M mkefs.img mkefs-bad.img
+./mkefs mkefs.img 16384
+seq 9000 9299 > bad-blocks.txt
+./mkefs -i 2048 -l bad-blocks.txt mkefs-bad.img 16384
+for disk in mkefs.img mkefs-bad.img; do
+    cp "$disk" verify.img
+    ./efsck -av verify.img
+    cmp "$disk" verify.img
+done
 echo 'PASS original mkefs and efsck built as i386 tools'
