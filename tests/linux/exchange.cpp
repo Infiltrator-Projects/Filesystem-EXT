@@ -16,6 +16,9 @@ int main(int argc,char **argv) {
         m.create("/dev/tty1",IFS_FS_ENTRY_CHAR_DEVICE);
         IfsFsDeviceNumberV2 tty{4,1};
         OK(p.meta->set_xattr(m.v,"/dev/tty1",IFS_FS_DEVICE_PROPERTY,&tty,sizeof tty,0));
+        m.create("/dev/hda",IFS_FS_ENTRY_BLOCK_DEVICE);
+        IfsFsDeviceNumberV2 ide{3,0};
+        OK(p.meta->set_xattr(m.v,"/dev/hda",IFS_FS_DEVICE_PROPERTY,&ide,sizeof ide,0));
         m.create("/etc/init");
         Bytes init=readAll(argv[4]);
         OK(p.core->write(m.v,"/etc/init",0,init.data(),init.size()));
@@ -39,9 +42,9 @@ int main(int argc,char **argv) {
         m.mount();
         m.expect("/proof",0,"native");
         m.expect("/alias",65801*KB,"triple");
-        m.expect("/linux/guest",0,"kernel");
+        m.expect("/linux/guest",0,step=="update"?"kernel":"second");
         m.expect("/linux/pointer",265*KB,"window");
-        m.expect("/native-link",9*KB,"shared");
+        m.expect(step=="update"?"/native-link":"/linux/second",9*KB,"shared");
         if (step=="update") {
             m.put("/linux/guest",0,"second");
             OK(p.core->rename(m.v,"/native-link","/linux/second"));

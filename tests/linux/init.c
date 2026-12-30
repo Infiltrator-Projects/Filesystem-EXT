@@ -65,7 +65,13 @@ __attribute__((section(".start"),noreturn)) void _start(void) {
         put("/linux/last",0,"kernel");
     }
     say("sync\n");
-    for (int i=0;i<3;++i) sys(36,0,0,0);
+    // In Linux 0.99.12 sync_dev queues writes. fsync_dev also waits
+    // for completion. Use the latter on the disposable primary IDE disk.
+    CHECK(sys(36,0,0,0)==0);
+    int disk=sys(5,"/dev/hda",0,0);
+    CHECK(disk>=0);
+    CHECK(sys(118,disk,0,0)==0);
+    CHECK(sys(6,disk,0,0)==0);
     say(again?"PASS native EXT return\n":"PASS native EXT exchange\n");
     end(0);
 }

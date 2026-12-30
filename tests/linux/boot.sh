@@ -38,6 +38,7 @@ boot() {
             addr2line -C -f -e oracle.elf "0x$addr"
         fi
         exit 1; fi
+    grep -Fq 'VFS: Mounted root (ext filesystem)' "$1.log"
     grep -Fq "PASS native EXT $1" "$1.log"
 }
 native_check() {
