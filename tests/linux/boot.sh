@@ -41,6 +41,11 @@ boot() {
     grep -Fq "PASS native EXT $1" "$1.log"
 }
 boot exchange
-./exchange ./EXT.so update root.img
+./exchange ./EXT.so update root.img || {
+    python3 ../tests/linux/diagnose.py root.img
+    ./efsck -vsl root.img
+    exit 1
+}
 boot return
 ./exchange ./EXT.so verify root.img
+./efsck -av root.img

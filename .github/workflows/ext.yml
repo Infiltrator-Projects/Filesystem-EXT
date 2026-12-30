@@ -27,5 +27,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends bin86 qemu-system-x86 gcc-multilib
       - name: Build Linux 0.99.12 with the original EXT driver
         run: bash tests/linux/kernel.sh
+      - name: Build original mkefs and efsck from the 1993 sources
+        run: bash tests/linux/tools.sh
       - name: Boot the provider disk and exchange files twice
         run: make -j2 exchange
+  sanitized:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tests/sanitize.sh

@@ -26,3 +26,14 @@ Verify the archived files from the project root with
 The production interface is the unmodified Infiltratr Common V2 header
 include/infiltratr/filesystem_module_v2.h (GPL-3.0-or-later).
 SHA-256 f0d6d6a80021b9585a75a1867fa9c9e1baf1e8351d8cb23131ca120594158da7
+
+Original Linux EXT utilities, efsprogs 0a12, 1 January 1993
+Copyright Remy Card and Linus Torvalds. See the authors' notices in the
+unmodified archive and the Linux licence in 1.2.13/COPYING.
+https://github.com/oldlinux-web/oldlinux-files
+af7120d204d37af256fa9bbca1572e91f89b8ef0
+distributions/TAMU/TAMU-1.0D/src/tar/efsprogs.tar.gz
+Git blob f09018b7deb8dbc348c57f61ee6fd645db464a08
+
+Only tests/linux/tools.sh compiles these programs. The module has no
+dependency on them. Use the tools only on the generated test images.
