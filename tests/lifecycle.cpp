@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "host.hpp"
-#include <ext_format.h>
+#include <ext_native.h>
 
 static U32 word(const Bytes &a,U32 at) {
     return U32(a[at])|(U32(a[at+1])<<8)|(U32(a[at+2])<<16)|(U32(a[at+3])<<24);
@@ -399,10 +399,48 @@ static void linkOpen(Provider &p) {
     }
     std::puts("PASS create through dangling links, six traversals and 48 simultaneous read-only mounts");
 }
+static void nativeFeatures(Provider &p) {
+    auto x=ifs_ext_native_v2(p.api);
+    CHECK(x && !ifs_ext_native_v2(nullptr));
+    Image m(p,Bytes(2*MB));
+    m.format();
+    IfsExtStatfs st{};
+    OK(x->statfs(m.v,&st));
+    CHECK(st.type==0x137d && st.block_bytes==1024 && st.name_max==255);
+    CHECK(st.blocks==2048 && st.free_blocks==st.available_blocks && st.free_blocks*KB==m.info.free_bytes);
+    CHECK(st.inodes==512 && st.free_inodes==510);
+    m.create("/payload"); m.put("/payload",0,"stay"); m.put("/payload",65801*KB,"read");
+    OK(p.meta->hardlink(m.v,"/payload","/alias"));
+    IfsExtInode a{},b{};
+    OK(x->inode(m.v,"/payload",&a)); OK(x->inode(m.v,"/alias",&b));
+    CHECK(a.number==b.number && a.link_count==2 && b.mode==0100644 && b.time_seconds==777777777);
+    U32 id=0,added=0;
+    OK(x->bmap(m.v,"/alias",0,&id)); CHECK(id && id==a.zone[0]);
+    CHECK(x->reserve_bad_blocks(m.v,&id,1,0,&added)==IFS_FS_BUSY && !added);
+    OK(x->bmap(m.v,"/alias",1,&id)); CHECK(!id);
+    OK(x->bmap(m.v,"/alias",65801,&id)); CHECK(id && !std::memcmp(&m.data[id*KB],"read",4));
+    CHECK(x->bmap(m.v,"/alias",65802,&id)==IFS_FS_END);
+    U32 bad[300];
+    for (U32 i=0;i<300;++i) bad[i]=800+i;
+    auto original=m.data;
+    m.failWrite=2;
+    CHECK(x->reserve_bad_blocks(m.v,bad,300,0,&added)==IFS_FS_IO_ERROR && !added && m.data==original);
+    OK(x->reserve_bad_blocks(m.v,bad,300,0,&added)); CHECK(added==300);
+    OK(x->reserve_bad_blocks(m.v,bad,300,0,&added)); CHECK(!added);
+    m.unreadable=1401*KB;
+    OK(x->reserve_bad_blocks(m.v,nullptr,0,IFS_EXT_TEST_BLOCKS,&added)); CHECK(added==1);
+    CHECK(word(m.data,2*KB+64+4)==301*KB);
+    m.close(); m.mount(); clean(m); allocation(m);
+    m.expect("/alias",0,"stay");
+    m.expect("/payload",65801*KB,"read");
+    OK(x->statfs(m.v,&st)); CHECK(st.free_inodes==509);
+    m.close();
+    std::puts("PASS native statfs, inode identity, physical bmap and retirement of failed free blocks");
+}
 int main(int argc,char **argv) {
     CHECK(argc==2);
     Provider p(argv[1]);
     CHECK(p.handles && p.map && p.allocation && p.vol->check && p.vol->repair && p.vol->scrub);
     for (auto s:{512u,4096u}) { lifecycle(p,s); failure(p,s); }
-    address(p); reconstruction(p); badScan(p); linkOpen(p); reserved(p); loadDirectory(p); limits(p); maintenance(p);
+    address(p); nativeFeatures(p); reconstruction(p); badScan(p); linkOpen(p); reserved(p); loadDirectory(p); limits(p); maintenance(p);
 }

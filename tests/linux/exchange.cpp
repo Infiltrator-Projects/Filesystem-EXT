@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../host.hpp"
-#include <ext_format.h>
+#include <ext_native.h>
 
 int main(int argc,char **argv) {
     CHECK(argc>=4);
@@ -37,6 +37,9 @@ int main(int argc,char **argv) {
         m.put("/proof",9*KB,"single");
         m.put("/proof",265*KB,"double");
         m.put("/proof",65801*KB,"triple");
+        m.put("/proof",0x7fffffff-6,"endmax");
+        std::string maxName="/"+std::string(255,'x');
+        OK(p.meta->hardlink(m.v,"/proof",maxName.c_str()));
         OK(p.meta->hardlink(m.v,"/proof","/alias"));
         OK(p.meta->symlink(m.v,"/short","proof"));
         U64 errors=0;
@@ -59,6 +62,12 @@ int main(int argc,char **argv) {
         m.mount();
         m.expect("/proof",0,"native");
         m.expect("/alias",65801*KB,"triple");
+        m.expect("/proof",0x7fffffff-6,"endmax");
+        auto ext=ifs_ext_native_v2(p.api);
+        CHECK(ext);
+        IfsExtInode inode{};
+        OK(ext->inode(m.v,"/proof",&inode));
+        CHECK(inode.link_count==3 && inode.size==0x7fffffff);
         m.expect("/linux/guest",0,step=="update"?"kernel":"second");
         m.expect("/linux/pointer",265*KB,"window");
         m.expect(step=="update"?"/native-link":"/linux/second",9*KB,"shared");
@@ -67,6 +76,9 @@ int main(int argc,char **argv) {
             OK(p.core->rename(m.v,"/native-link","/linux/second"));
             m.create("/answer");
             m.put("/answer",0,"return");
+            U32 added=0,bad[12];
+            for (U32 i=0;i<12;++i) bad[i]=9400+i;
+            OK(ext->reserve_bad_blocks(m.v,bad,12,0,&added)); CHECK(added==12);
         } else {
             CHECK(step=="verify");
             m.expect("/linux/second",0,"second");

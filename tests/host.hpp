@@ -59,6 +59,7 @@ struct Image {
     IfsFsHostRuntimeV2 h{};
     IfsFsVolumeInfoV2 info{};
     void *v=nullptr;
+    U64 unreadable=UINT64_MAX;
     int allocations=0, failWrite=-1, failAlloc=-1, failRead=-1, barriers=0;
     bool failFlush=false;
     static bool fault(int &n) { return n>=0 && n--==0; }
@@ -71,7 +72,7 @@ struct Image {
         h.read_at=[](void *ctx,U64 at,void *out,U32 bytes){
             auto &m=*static_cast<Image *>(ctx);
             m.bounds(at,bytes);
-            if (fault(m.failRead)) return -1;
+            if (at==m.unreadable || fault(m.failRead)) return -1;
             std::memcpy(out,m.data.data()+at,bytes); return 0;
         };
         h.write_at=[](void *ctx,U64 at,const void *input,U32 bytes){

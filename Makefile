@@ -14,7 +14,7 @@ LINK := -shared -nostdlib -Wl,-z,defs,-Bsymbolic,-z,relro,-z,now,-z,noexecstack
 all: $(MODULE)
 $(OUT):
 	mkdir -p $@
-$(MODULE): cpp20/provider.cpp $(wildcard cpp20/*.hpp) include/ext_format.h $(CONTRACT) | $(OUT)
+$(MODULE): cpp20/provider.cpp $(wildcard cpp20/*.hpp) include/ext_format.h include/ext_native.h $(CONTRACT) | $(OUT)
 	$(CXX) $(FLAGS) $< $(LINK) -o $@
 check-module: $(MODULE)
 	readelf -d $< > $(OUT)/dynamic.txt
@@ -36,11 +36,11 @@ test: check-module media $(OUT)/reader $(OUT)/lifecycle
 clean:
 	rm -rf $(OUT)
 
-$(OUT)/exchange: tests/linux/exchange.cpp tests/host.hpp include/ext_format.h $(CONTRACT) | $(OUT)
+$(OUT)/exchange: tests/linux/exchange.cpp tests/host.hpp include/ext_format.h include/ext_native.h $(CONTRACT) | $(OUT)
 	$(CXX) $(BASE) -O2 $< -ldl -o $@
 .PHONY: exchange
 exchange: $(MODULE) $(OUT)/exchange
 	bash tests/linux/boot.sh
 
-$(OUT)/lifecycle: tests/lifecycle.cpp tests/host.hpp include/ext_format.h $(CONTRACT) | $(OUT)
+$(OUT)/lifecycle: tests/lifecycle.cpp tests/host.hpp include/ext_format.h include/ext_native.h $(CONTRACT) | $(OUT)
 	$(CXX) $(BASE) -O2 $< -ldl -o $@

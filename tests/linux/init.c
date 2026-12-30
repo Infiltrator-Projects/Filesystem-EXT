@@ -40,10 +40,20 @@ static void put(const char *path,int pos,const char *data) {
 __attribute__((section(".start"),noreturn)) void _start(void) {
     if (sys(20,0,0,0)!=1 || sys(101,0xe9,1,1) || sys(101,0xf4,1,1)) for (;;) {}
     say("EXT native root entered /etc/init\n");
+    unsigned int fs[32];
+    CHECK(sys(99,"/",fs,0)==0);
+    CHECK(fs[0]==0x137d && fs[1]==1024 && fs[2]==16384 && fs[3]==fs[4]);
+    CHECK(fs[5]>0 && fs[6]<fs[5]);
     expect("/proof",0,"native");
     expect("/short",9*1024,"single");
     expect("/alias",265*1024,"double");
     expect("/proof",65801*1024,"triple");
+    char path[257];
+    path[0]='/';
+    for (int i=1;i<=255;++i) path[i]='x';
+    path[256]=0;
+    expect(path,0x7fffffff-6,"endmax");
+    say("PASS guest statfs, 255 byte name, final six bytes of maximum file\n");
     say("checking return state\n");
     int again=sys(33,"/answer",0,0)==0;
     if (!again) {

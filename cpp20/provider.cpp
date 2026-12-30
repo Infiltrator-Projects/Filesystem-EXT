@@ -149,9 +149,11 @@ int queryInfo(void *id,IfsFsVolumeInfoV2 *info) {
 }
 int sync(void *id) { return onDisk(id,[](Disk &d){return d.sync();}); }
 } // namespace ext
+#include <ext_native.h>
 #include "metadata.hpp"
 #include "handles.hpp"
 #include "maintenance.hpp"
+#include "native.hpp"
 
 namespace ext {
 constexpr IfsFsCoreOpsV2 core{
@@ -174,7 +176,7 @@ const IfsFsGroupHeaderV2 *query(U32 group,U32 min,U32 max) {
         case IFS_FS_GROUP_ALLOCATION: return &allocation.header;
         case IFS_FS_GROUP_DEFRAG: return &extents.header;
         case IFS_FS_GROUP_HANDLES: return &handles.header;
-        case IFS_FS_GROUP_METADATA: return &metadata.header;
+        case IFS_FS_GROUP_METADATA: return &native.common.header;
         case IFS_FS_GROUP_CORE: return &core.header;
         case IFS_FS_GROUP_VOLUME: return &volume.header;
         case IFS_FS_GROUP_FORMAT_PROFILE: return &profile.header;

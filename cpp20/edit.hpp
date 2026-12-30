@@ -146,6 +146,13 @@ public:
         clear(p,length);
         return ok;
     }
+    int reserve(U32 id) {
+        auto &map=d.blockMap;
+        if (id<map.first || id>map.limit || map.available(id) || !d.g.freeBlocks) return corrupt;
+        EXT_CHECK(toggle(map,id));
+        --d.g.freeBlocks;
+        return ok;
+    }
     int give(bool inode,U32 id) {
         auto &head=inode?d.g.nodeHead:d.g.blockHead;
         auto &total=inode?d.g.freeNodes:d.g.freeBlocks;
@@ -169,7 +176,7 @@ public:
         return toggle(map,id);
     }
 
-    int writableBlock(Inode &n,U32 number,Byte *&data) {
+    int writableBlock(Inode &n,U32 number,Byte *&data,U32 badLeaf=0) {
         U32 level=0, pos=0;
         if (number>=9) {
             level=1; pos=number-9;
@@ -177,6 +184,11 @@ public:
             if (level==2 && pos>=65536) { ++level; pos-=65536; }
         }
         U32 &start=n.zone[level?8+level:number];
+        if (badLeaf && !level) {
+            if (start) return corrupt;
+            start=badLeaf;
+            return ok;
+        }
         if (!start) EXT_CHECK(take(false,start));
         U32 id=start;
         for (;;) {
@@ -186,6 +198,11 @@ public:
             U32 slot=(pos>>(8*--level))&255;
             auto location=data+4*slot;
             id=le32(location);
+            if (badLeaf && !level) {
+                if (id) return corrupt;
+                put32(location,badLeaf);
+                return ok;
+            }
             if (!id) {
                 EXT_CHECK(take(false,id));
                 put32(location,id);

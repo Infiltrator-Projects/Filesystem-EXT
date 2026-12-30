@@ -91,7 +91,7 @@ int setProperty(void *id,const char *path,const char *key,const void *buf,U32 by
     });
 }
 constexpr IfsFsMetadataOpsV2 metadata{
-    {2,sizeof(IfsFsMetadataOpsV2),IFS_FS_GROUP_METADATA,0,
+    {2,sizeof(IfsExtNativeV2),IFS_FS_GROUP_METADATA,0,
         IFS_FS_META_GET_TIMES|IFS_FS_META_SET_TIMES|IFS_FS_META_GET_MODE|IFS_FS_META_SET_MODE|
         IFS_FS_META_SYMLINK|IFS_FS_META_READLINK|IFS_FS_META_HARDLINK|
         IFS_FS_META_GET_XATTR|IFS_FS_META_SET_XATTR},
