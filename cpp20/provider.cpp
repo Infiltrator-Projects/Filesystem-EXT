@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "format.hpp"
+#include "audit.hpp"
 
 namespace ext {
 // Tokens are serial numbers, never caller-provided addresses. Only a short
@@ -42,6 +42,7 @@ int mount(const Host *h,void **out,IfsFsVolumeInfoV2 *info) {
         s->token=reinterpret_cast<void *>(++serial);
     }
     int status=s->disk.open(*h);
+    if (!status) status=validate(s->disk);
     if (status==ok) {
         const Geometry &g=s->disk.g;
         *info={sizeof(*info),1,255,blockSize,U64(g.blocks)*blockSize,U64(g.freeBlocks)*blockSize};
@@ -144,6 +145,7 @@ int sync(void *id) { return onDisk(id,[](Disk &d){return d.sync();}); }
 } // namespace ext
 #include "metadata.hpp"
 #include "handles.hpp"
+#include "maintenance.hpp"
 
 namespace ext {
 constexpr IfsFsCoreOpsV2 core{
@@ -152,8 +154,9 @@ constexpr IfsFsCoreOpsV2 core{
 };
 constexpr IfsFsVolumeOpsV2 volume{
     {2,sizeof(IfsFsVolumeOpsV2),IFS_FS_GROUP_VOLUME,0,
-     IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_SYNC|IFS_FS_VOLUME_FORMAT},
-    queryInfo,nullptr,nullptr,sync,nullptr,nullptr,nullptr,nullptr,nullptr,format
+     IFS_FS_VOLUME_QUERY|IFS_FS_VOLUME_SYNC|IFS_FS_VOLUME_FORMAT|
+     IFS_FS_VOLUME_CHECK|IFS_FS_VOLUME_SCRUB|IFS_FS_VOLUME_REPAIR},
+    queryInfo,nullptr,nullptr,sync,nullptr,check,repair,scrub,nullptr,format
 };
 constexpr IfsFsFormatProfileOpsV2 profile{
     {2,sizeof(IfsFsFormatProfileOpsV2),IFS_FS_GROUP_FORMAT_PROFILE,0,IFS_FS_FORMAT_PROFILE_DEFAULT},
@@ -162,6 +165,8 @@ constexpr IfsFsFormatProfileOpsV2 profile{
 const IfsFsGroupHeaderV2 *query(U32 group,U32 min,U32 max) {
     if (min>2 || max<2) return nullptr;
     switch (group) {
+        case IFS_FS_GROUP_ALLOCATION: return &allocation.header;
+        case IFS_FS_GROUP_DEFRAG: return &extents.header;
         case IFS_FS_GROUP_HANDLES: return &handles.header;
         case IFS_FS_GROUP_METADATA: return &metadata.header;
         case IFS_FS_GROUP_CORE: return &core.header;
@@ -174,6 +179,7 @@ constexpr IfsFsModuleApiV2 api{
     IFS_FS_COMMON_ABI_V2,sizeof(IfsFsModuleApiV2),"ext",
     IFS_FS_PROFILE_HOSTED|IFS_FS_PROFILE_FREESTANDING,
     IFS_FS_GROUP_BIT(IFS_FS_GROUP_CORE)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_VOLUME)|
+    IFS_FS_GROUP_BIT(IFS_FS_GROUP_ALLOCATION)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_DEFRAG)|
     IFS_FS_GROUP_BIT(IFS_FS_GROUP_HANDLES)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_METADATA)|IFS_FS_GROUP_BIT(IFS_FS_GROUP_FORMAT_PROFILE),query
 };
 } // namespace ext

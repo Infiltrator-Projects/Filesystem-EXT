@@ -34,7 +34,7 @@ struct Inode {
 
 struct Geometry {
     U32 nodes, blocks, firstBlock, blockHead, freeBlocks, nodeHead, freeNodes;
-    int load(const Host &h) {
+    int load(const Host &h,bool strict=true) {
         if (!ifs_fs_host_v2_valid(&h) || h.volume_bytes<2*blockSize) return invalid;
         if (ifs_fs_host_legacy_codepage_v2(&h) ||
             (h.structure_bytes>=IFS_FS_HOST_V2_OPTIONS_BYTES && h.options_bytes))
@@ -49,10 +49,10 @@ struct Geometry {
         firstBlock=le32(s+24);
         if (!nodes || U64(blocks)*blockSize>h.volume_bytes || firstBlock>=blocks ||
             inodeOffset(nodes)+inodeSize>U64(firstBlock)*blockSize ||
-            freeNodes>=nodes || freeBlocks>blocks-firstBlock ||
+            (strict && (freeNodes>=nodes || freeBlocks>blocks-firstBlock)) ||
             (blockHead && (blockHead<firstBlock || blockHead>=blocks)) ||
             (nodeHead && (nodeHead<=root || nodeHead>nodes)) ||
-            bool(freeNodes)!=bool(nodeHead) || bool(freeBlocks)!=bool(blockHead))
+            (strict && (bool(freeNodes)!=bool(nodeHead) || bool(freeBlocks)!=bool(blockHead))))
             return corrupt;
         return ok;
     }
@@ -75,7 +75,8 @@ struct FreeMap {
         --remaining;
         return ok;
     }
-    int load(const Host &h,U32 low,U32 high,U32 head,U32 count,bool inode) {
+    int load(const Host &h,U32 low,U32 high,U32 head,U32 &recorded,bool inode,bool strict=true) {
+        U32 count=high-low+1;
         first=low; limit=high;
         size_t bytes=(U64(high)-low+8)/8;
         bits=static_cast<Byte *>(h.allocate(h.context,bytes));
@@ -97,7 +98,10 @@ struct FreeMap {
             }
             head=le32(raw+length-4);
         }
-        return count ? corrupt : ok;
+        U32 actual=high-low+1-count;
+        if (strict && actual!=recorded) return corrupt;
+        recorded=actual;
+        return ok;
     }
 };
 
@@ -120,7 +124,7 @@ struct Disk {
     FreeMap nodeMap, blockMap;
     Change *overlay[buckets];
     Handle *handles;
-    bool poisoned;
+    bool poisoned, needsRepair;
 
     bool writable() const { return !(host.capabilities & IFS_FS_HOST_READ_ONLY); }
     Change *cached(U32 b) const {
@@ -156,12 +160,15 @@ struct Disk {
         if (host.structure_bytes>sizeof host) host.structure_bytes=sizeof host;
     }
     int open(const Host &h) {
-        EXT_CHECK(g.load(h));
+        if (!ifs_fs_host_v2_valid(&h)) return invalid;
+        bool strict=h.capabilities&IFS_FS_HOST_READ_ONLY;
+        EXT_CHECK(g.load(h,strict));
+        needsRepair=false;
         poisoned=false;
         if (!(h.capabilities & IFS_FS_HOST_READ_ONLY) && g.blocks>maxBlocks) return IFS_FS_UNSUPPORTED;
         setHost(h);
-        EXT_CHECK(nodeMap.load(host,root,g.nodes,g.nodeHead,g.freeNodes,true));
-        EXT_CHECK(blockMap.load(host,g.firstBlock,g.blocks-1,g.blockHead,g.freeBlocks,false));
+        EXT_CHECK(nodeMap.load(host,root,g.nodes,g.nodeHead,g.freeNodes,true,strict));
+        EXT_CHECK(blockMap.load(host,g.firstBlock,g.blocks-1,g.blockHead,g.freeBlocks,false,strict));
         Inode n;
         EXT_CHECK(node(root,n));
         if (n.type!=IFS_FS_ENTRY_DIRECTORY || n.size<32) return corrupt;

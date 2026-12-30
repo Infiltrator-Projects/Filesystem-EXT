@@ -28,4 +28,5 @@ nm tools/zSystem | grep ' ext_read_super\|ext_read_super' > "$out/ext-driver.txt
 cat "$out/ext-driver.txt"
 test -s zImage
 cp zImage "$out/zImage"
+cp tools/zSystem "$out/oracle.elf"
 echo "PASS Linux 0.99.12 kernel and native EXT driver at $pin"

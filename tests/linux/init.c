@@ -20,6 +20,7 @@ __attribute__((noreturn)) static void end(int code) {
 #define STR(x) STR1(x)
 #define CHECK(x) do { if (!(x)) { say("FAIL guest line " STR(__LINE__) " " #x "\n"); end(2); } } while (0)
 static void expect(const char *name,int pos,const char *value) {
+    say("read "); say(name); say("\n");
     int fd=sys(5,name,0,0);
     CHECK(fd>=0);
     CHECK(sys(19,fd,pos,0)==pos);
@@ -29,6 +30,7 @@ static void expect(const char *name,int pos,const char *value) {
     CHECK(sys(6,fd,0,0)==0);
 }
 static void put(const char *path,int pos,const char *data) {
+    say("write "); say(path); say("\n");
     int fd=sys(5,path,0101,0644);
     CHECK(fd>=0);
     CHECK(sys(19,fd,pos,0)==pos);
@@ -42,13 +44,17 @@ __attribute__((section(".start"),noreturn)) void _start(void) {
     expect("/short",9*1024,"single");
     expect("/alias",265*1024,"double");
     expect("/proof",65801*1024,"triple");
+    say("checking return state\n");
     int again=sys(33,"/answer",0,0)==0;
     if (!again) {
+        say("creating directory\n");
         CHECK(sys(39,"/linux",0755,0)==0);
         put("/linux/temp",0,"kernel");
         put("/linux/temp",9*1024,"shared");
         put("/linux/temp",265*1024,"window");
+        say("renaming guest file\n");
         CHECK(sys(38,"/linux/temp","/linux/guest",0)==0);
+        say("creating links\n");
         CHECK(sys(83,"guest","/linux/pointer",0)==0);
         CHECK(sys(9,"/linux/guest","/native-link",0)==0);
         expect("/linux/pointer",0,"kernel");
@@ -58,6 +64,7 @@ __attribute__((section(".start"),noreturn)) void _start(void) {
         put("/answer",0,"accept");
         put("/linux/last",0,"kernel");
     }
+    say("sync\n");
     for (int i=0;i<3;++i) sys(36,0,0,0);
     say(again?"PASS native EXT return\n":"PASS native EXT exchange\n");
     end(0);

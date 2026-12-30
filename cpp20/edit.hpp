@@ -240,6 +240,7 @@ public:
 template<typename F> int mutate(Disk &d,F action) {
     if (!d.writable()) return IFS_FS_ACCESS;
     if (d.poisoned) return IFS_FS_IO_ERROR;
+    if (d.needsRepair) return corrupt;
     Edit tx(d);
     EXT_CHECK(action(tx));
     return tx.commit();
