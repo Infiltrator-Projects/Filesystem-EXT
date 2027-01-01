@@ -29,7 +29,9 @@ with tempfile.TemporaryDirectory(prefix="filesystem-flat-upgrade-") as temporary
     personal = system / "System/Resources/Documentation/Personal.pdf"
     personal.write_bytes(b"personal document")
     subprocess.run(["dpkg", "--force-not-root", "--log=/dev/null", "--root", system, "--unpack", package], check=True)
-    flat = Path("System/Resources/Documentation") / (repo + ".pdf")
+    flat = Path("System/Resources/Manuals/Filesystems/EXT.pdf")
+    assert (system / "System/Libraries/Filesystems/EXT.so").is_file()
+    assert not (system / resource).exists()
     assert (system / flat).read_bytes().startswith(b"%PDF-")
     assert not (system / old.parent).exists()
     assert personal.read_bytes() == b"personal document"
