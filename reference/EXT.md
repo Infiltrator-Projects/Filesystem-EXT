@@ -1246,13 +1246,9 @@ All paths in the first table are local. `reference/SOURCES` gives complete upstr
 | How did Linux 2.0 expose it? | 2.0/fs/ext/dir.c for filldir, file.c for I/O and include/linux/ext_fs.h for the unchanged layout |
 | How was media created and repaired? | In the utility archive, mkefs.c functions setup_tables and make_free_blocks_list, then efsck.c functions read_bad_zones, check and salvage_inode_freelist |
 
-### Published historical accounts
-
-Rémy Card, Theodore Ts'o and Stephen Tweedie, [Design and Implementation of the Second Extended Filesystem](https://e2fsprogs.sourceforge.net/ext2intro.html), especially the history and discussion of the first EXT design. The paper appeared in the Proceedings of the First Dutch International Symposium on Linux, ISBN 90-367-0385-9. The Linux man-pages project, [filesystems(5)](https://man7.org/linux/man-pages/man5/filesystems.5.html), entry for ext, identifies the removal release. These are provenance citations. All implementation details needed for the exercises are local.
-
 ### Current code
 
-Under `cpp20/` use disk and format for admission and creation, edit for allocation and data changes, path and namespace for names, handles and metadata for object services, audit and maintenance for checking and maps, native for EXT controls, and provider.cpp for dispatch. The header suffix is .hpp unless specified. Byte primitives are also provided in bytes.cpp.
+All implementation details needed for the exercises are local. Under `cpp20/` use disk and format for admission and creation, edit for allocation and data changes, path and namespace for names, handles and metadata for object services, audit and maintenance for checking and maps, native for EXT controls, and provider.cpp for dispatch. The header suffix is .hpp unless specified. Byte primitives are also provided in bytes.cpp.
 
 ## 55 Glossary and notation
 
