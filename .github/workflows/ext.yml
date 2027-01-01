@@ -104,8 +104,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/extracted"
           dpkg-deb -x dist/*.deb "$RUNNER_TEMP/extracted"
           test "$(find "$RUNNER_TEMP/extracted" -type f | wc -l)" = 2
-          test -s "$RUNNER_TEMP/extracted/System/Filesystems/EXT.so"
-          test -s "$RUNNER_TEMP/extracted/System/Resources/Documentation/Filesystem-EXT.pdf"
+          test -s "$RUNNER_TEMP/extracted/System/Libraries/Filesystems/EXT.so"
+          test -s "$RUNNER_TEMP/extracted/System/Resources/Manuals/Filesystems/EXT.pdf"
           test "$(find "$RUNNER_TEMP/extracted" -name '*.ko' | wc -l)" = 0
       - name: Publish and verify new immutable EXT V2-only release
         env:

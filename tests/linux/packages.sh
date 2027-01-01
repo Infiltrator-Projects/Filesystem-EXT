@@ -19,7 +19,7 @@ for profile in portable aggressive; do
     test "${#deb[@]}" = 1
     bash standalone/check-package.sh "${deb[0]}" --profile "$profile"
     dpkg-deb -x "${deb[0]}" "$out/$profile"
-    so="$out/$profile/System/Filesystems/EXT.so"
+    so="$out/$profile/System/Libraries/Filesystems/EXT.so"
     install -m 0644 "$so" build/EXT.so
     bash tests/linux/boot.sh
     cmp build/EXT.so "$so"

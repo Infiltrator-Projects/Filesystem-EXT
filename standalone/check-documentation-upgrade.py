@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the provider's nested-to-flat upgrade in an isolated dpkg root."""
+"""Exercise the provider's library and manual upgrade in an isolated dpkg root."""
 import json
 from pathlib import Path
 import subprocess
@@ -36,4 +36,4 @@ with tempfile.TemporaryDirectory(prefix="filesystem-flat-upgrade-") as temporary
     owner = subprocess.check_output(["dpkg-query", "--admindir", system / "var/lib/dpkg",
                                      "--search", "/" + str(flat)], text=True).strip()
     assert owner == package_id + ": /" + str(flat), owner
-print(package_id + ": flat manual ownership and old folder removal passed")
+print(package_id + ": manual ownership and old folder removal passed")

@@ -40,7 +40,7 @@ The [EXT controls](include/ext_native.h) add native inode, statfs, block lookup 
 
 ## Installation and release
 
-The [portable AMD64 package](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/download/v1.0.3/infiltrator-filesystem-ext_1.0.3_amd64.deb) installs two files. The module goes to `/System/Filesystems/EXT.so` and its release-time reference goes to `/System/Resources/Documentation/Filesystem-EXT.pdf`. Version 1.0.3 includes the 56-chapter illustrated handbook, its linked reading guide and the embedded offline source kit. The beta APT package name is `infiltrator-filesystem-ext`.
+The [portable AMD64 package](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/download/v1.0.3/infiltrator-filesystem-ext_1.0.3_amd64.deb) installs two files. The module goes to `/System/Libraries/Filesystems/EXT.so` and its release-time reference goes to `/System/Resources/Manuals/Filesystems/EXT.pdf`. Version 1.0.3 includes the 56-chapter illustrated handbook, its linked reading guide and the embedded offline source kit. The beta APT package name is `infiltrator-filesystem-ext`.
 
 The [native installer](https://github.com/Infiltrator-Projects/Filesystem-EXT/releases/download/v1.0.3/filesystem-ext-1.0.3-native-installer.run) verifies a pinned checkout and builds `1.0.3+native1` using CPU-native optimisation and LTO. Pass `--source DIRECTORY` to use the corresponding offline source tree, or `--build-only --output DIRECTORY` to produce the package without installing it. Packaging uses Bash, GNU tools and dpkg-deb. The checked-in PDF needs no document tools during the build.
 
